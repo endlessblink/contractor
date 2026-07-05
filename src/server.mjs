@@ -1249,9 +1249,8 @@ app.post('/api/references/analyze', async (req, res) => {
 // ─── Extraction review endpoints ──────────────────────────────────────────────
 
 function normalizeExtractionSourceFiles(sourceFiles) {
-  if (Array.isArray(sourceFiles)) return sourceFiles.map(displayRelativePath).filter(Boolean);
-  if (sourceFiles) return [displayRelativePath(sourceFiles)].filter(Boolean);
-  return [];
+  const values = Array.isArray(sourceFiles) ? sourceFiles : (sourceFiles ? [sourceFiles] : []);
+  return [...new Set(values.map(displayRelativePath).filter(Boolean))];
 }
 
 function extractionResponse(data) {
