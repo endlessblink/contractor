@@ -6632,7 +6632,12 @@
           <div class="kb-upload-zone" id="refUploadZone">
             <div class="kb-upload-zone-icon">&#128196;</div>
             <div class="kb-upload-zone-text">גרור מסמך לכאן או לחץ להעלאה<br><small>Markdown ליצירת טיוטה, DOCX/PDF ללמידה</small></div>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
+              <button type="button" class="upload-btn-trigger" id="refChooseFilesBtn">בחר קבצים</button>
+              <button type="button" class="upload-btn-trigger" id="refChooseFolderBtn">בחר תיקייה</button>
+            </div>
             <input type="file" id="refUploadInput" multiple accept=".docx,.pdf,.md" style="display:none">
+            <input type="file" id="refFolderInput" webkitdirectory style="display:none">
           </div>
 
           <!-- Reference Documents List -->
@@ -7148,8 +7153,8 @@
                   <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5 (Fast/Cheap)</option>
                 </optgroup>
                 <optgroup label="Codex / ChatGPT" data-provider="codex-cli">
-                  <option value="gpt-5-codex">GPT-5 Codex (Recommended)</option>
-                  <option value="gpt-5">GPT-5</option>
+                  <option value="gpt-5">GPT-5 (Recommended)</option>
+                  <option value="gpt-5-codex">GPT-5 Codex</option>
                 </optgroup>
                 <optgroup label="Anthropic" data-provider="anthropic">
                   <option value="claude-sonnet-4-6">Claude Sonnet 4.6 (Recommended)</option>
@@ -9662,6 +9667,11 @@
             הורד
           </a>` : '';
 
+        const deleteBtn = !options.isReference ? `
+          <button type="button" class="file-download-btn file-delete-btn" data-folder="${escapeAttr(folder)}" data-filename="${escapeAttr(file.name)}" title="מחק">
+            &#128465; מחק
+          </button>` : '';
+
         const folderBadge = options.isReference
           ? `<span style="font-size:0.7rem;color:var(--text-muted);margin-inline-start:6px;">${escapeHtml(file.folder)}</span>`
           : '';
@@ -9678,6 +9688,7 @@
           <div class="file-actions">
             ${analyzeBtn}
             ${downloadBtn}
+            ${deleteBtn}
           </div>
         `;
 
@@ -9685,6 +9696,23 @@
         const btn = card.querySelector('.file-analyze-btn');
         if (btn) {
           btn.addEventListener('click', () => analyzeDocument(btn));
+        }
+        const deleteFileBtn = card.querySelector('.file-delete-btn');
+        if (deleteFileBtn) {
+          deleteFileBtn.addEventListener('click', async () => {
+            const filename = deleteFileBtn.dataset.filename;
+            const fileFolder = deleteFileBtn.dataset.folder;
+            if (!confirm(`למחוק את ${filename}?`)) return;
+            const params = new URLSearchParams({ filename });
+            if (currentProjectId) params.set('projectId', currentProjectId);
+            const response = await fetch(`/api/documents/${encodeURIComponent(fileFolder)}?${params.toString()}`, { method: 'DELETE' });
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({}));
+              alert('שגיאה במחיקה: ' + (err.error || response.status));
+              return;
+            }
+            loadDocuments();
+          });
         }
 
         container.appendChild(card);
@@ -11478,6 +11506,11 @@
             הורד
           </a>` : '';
 
+        const deleteBtn = !options.isReference ? `
+          <button type="button" class="file-download-btn file-delete-btn" data-folder="${escapeAttr(folder)}" data-filename="${escapeAttr(file.name)}" title="מחק">
+            &#128465; מחק
+          </button>` : '';
+
         const folderBadge = options.isReference
           ? `<span style="font-size:0.7rem;color:var(--text-muted);margin-inline-start:6px;">${escapeHtml(file.folder)}</span>`
           : '';
@@ -11494,12 +11527,30 @@
           <div class="file-actions">
             ${analyzeBtn}
             ${downloadBtn}
+            ${deleteBtn}
           </div>
         `;
 
         const btn = card.querySelector('.file-analyze-btn');
         if (btn) {
           btn.addEventListener('click', () => analyzeDocument(btn));
+        }
+        const deleteFileBtn = card.querySelector('.file-delete-btn');
+        if (deleteFileBtn) {
+          deleteFileBtn.addEventListener('click', async () => {
+            const filename = deleteFileBtn.dataset.filename;
+            const fileFolder = deleteFileBtn.dataset.folder;
+            if (!confirm(`למחוק את ${filename}?`)) return;
+            const params = new URLSearchParams({ filename });
+            if (currentProjectId) params.set('projectId', currentProjectId);
+            const response = await fetch(`/api/documents/${encodeURIComponent(fileFolder)}?${params.toString()}`, { method: 'DELETE' });
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({}));
+              alert('שגיאה במחיקה: ' + (err.error || response.status));
+              return;
+            }
+            loadDocuments();
+          });
         }
 
         container.appendChild(card);
@@ -11542,6 +11593,9 @@
   (function() {
     const refUploadZone    = document.getElementById('refUploadZone');
     const refUploadInput   = document.getElementById('refUploadInput');
+    const refFolderInput   = document.getElementById('refFolderInput');
+    const refChooseFilesBtn = document.getElementById('refChooseFilesBtn');
+    const refChooseFolderBtn = document.getElementById('refChooseFolderBtn');
     const refList          = document.getElementById('refList');
     const analyzeKbBtn     = document.getElementById('analyzeKbBtn');
     const analyzeKbStatus  = document.getElementById('analyzeKbStatus');
@@ -11551,7 +11605,18 @@
     if (!refUploadZone) return; // guard — section not present
 
     // ── Upload ──
-    refUploadZone.addEventListener('click', () => refUploadInput.click());
+    refUploadZone.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      refUploadInput.click();
+    });
+    if (refChooseFilesBtn) refChooseFilesBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      refUploadInput.click();
+    });
+    if (refChooseFolderBtn && refFolderInput) refChooseFolderBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      refFolderInput.click();
+    });
     refUploadZone.addEventListener('dragover', (e) => { e.preventDefault(); refUploadZone.classList.add('dragover'); });
     refUploadZone.addEventListener('dragleave', () => refUploadZone.classList.remove('dragover'));
     refUploadZone.addEventListener('drop', (e) => {
@@ -11562,6 +11627,11 @@
     refUploadInput.addEventListener('change', () => {
       if (refUploadInput.files.length) uploadRefFiles(refUploadInput.files);
     });
+    if (refFolderInput) {
+      refFolderInput.addEventListener('change', () => {
+        if (refFolderInput.files.length) uploadRefFiles(refFolderInput.files);
+      });
+    }
 
     async function uploadRefFiles(fileList) {
       console.log('[KB-UPLOAD-DEBUG] uploadRefFiles called with', fileList.length, 'files');
@@ -11594,7 +11664,12 @@
 
       if (referenceFiles.length === 0) return;
       const formData = new FormData();
-      for (const file of referenceFiles) { formData.append('files', file); console.log('[KB-UPLOAD-DEBUG] File:', file.name); }
+      for (const file of referenceFiles) {
+        const relativePath = file.webkitRelativePath || file.name;
+        formData.append('files', file, relativePath);
+        formData.append('relativePaths', relativePath);
+        console.log('[KB-UPLOAD-DEBUG] File:', relativePath);
+      }
       try {
         analyzeKbStatus.textContent = 'מעלה...';
         console.log('[KB-UPLOAD-DEBUG] Sending to: /api/references/upload');
@@ -11604,6 +11679,8 @@
         console.log('[KB-UPLOAD-DEBUG] Data:', JSON.stringify(data));
         if (data.success) {
           analyzeKbStatus.textContent = `הועלו ${data.uploaded} קבצים`;
+          refUploadInput.value = '';
+          if (refFolderInput) refFolderInput.value = '';
           loadKbReferences();
         } else {
           analyzeKbStatus.textContent = 'שגיאה: ' + (data.error || '');
@@ -11633,11 +11710,12 @@
           const div = document.createElement('div');
           div.className = 'ref-item';
           const sizeKB = ref.size ? Math.round(ref.size / 1024) : '?';
-          const sourceLabel = ref.source === 'uploaded' ? '' : `(${ref.folder || 'קיים'})`;
+          const refPath = ref.folder ? `${ref.folder}/${ref.name}` : ref.name;
+          const sourceLabel = ref.folder ? ref.folder : '';
           div.innerHTML = `
-            <span class="ref-item-name">${escapeHtml(ref.name)}</span>
+            <span class="ref-item-name">${escapeHtml(refPath)}</span>
             <span class="ref-item-meta">${sizeKB}KB ${sourceLabel}</span>
-            ${ref.source === 'uploaded' ? `<div class="ref-item-actions"><button class="ref-item-btn delete" data-name="${escapeAttr(ref.name)}" title="מחק">&#128465;</button></div>` : ''}
+            ${ref.source === 'uploaded' ? `<div class="ref-item-actions"><button class="ref-item-btn delete" data-name="${escapeAttr(refPath)}" title="מחק">&#128465;</button></div>` : ''}
           `;
           refList.appendChild(div);
         }
@@ -11648,7 +11726,8 @@
             const name = btn.dataset.name;
             if (!confirm(`למחוק את ${name}?`)) return;
             try {
-              await fetch(`/api/references/${encodeURIComponent(name)}`, { method: 'DELETE' });
+              const params = new URLSearchParams({ filename: name });
+              await fetch(`/api/references/file?${params.toString()}`, { method: 'DELETE' });
               loadKbReferences();
             } catch { /* ignore */ }
           });

@@ -1317,11 +1317,9 @@ app.get('/api/references', (_req, res) => {
 // Delete uploaded reference (only from data/references/)
 app.delete('/api/references/:filename', (req, res) => {
   try {
-    const filename = req.params.filename;
-    if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
-      return res.status(400).json({ error: 'Invalid filename' });
-    }
-    const filePath = join(DATA_DIR, 'references', filename);
+    const filename = req.query.filename || req.params.filename;
+    const safeName = safeRelativeUploadPath(filename, filename);
+    const filePath = join(DATA_DIR, 'references', safeName);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
     rmSync(filePath);
     res.json({ success: true });
@@ -3099,24 +3097,61 @@ app.get('/api/documents', (req, res) => {
       }
     }
 
-    const generated = readdirSync(outputDir)
-      .filter(f => f.endsWith('.docx') || f.endsWith('.pdf'))
-      .map(name => {
-        const stat = statSync(join(outputDir, name));
-        return { name, size: stat.size, modified: stat.mtime.toISOString() };
-      })
+    function listFilesRecursive(dir, relPath = '') {
+      const results = [];
+      let entries;
+      try { entries = readdirSync(dir); } catch { return results; }
+      for (const name of entries) {
+        const fullPath = join(dir, name);
+        const rel = relPath ? `${relPath}/${name}` : name;
+        try {
+          const stat = statSync(fullPath);
+          if (stat.isDirectory()) {
+            results.push(...listFilesRecursive(fullPath, rel));
+            continue;
+          }
+          results.push({ name: rel, size: stat.size, modified: stat.mtime.toISOString() });
+        } catch { /* skip unreadable */ }
+      }
+      return results;
+    }
+
+    const generated = listFilesRecursive(outputDir)
+      .filter(f => f.name.endsWith('.docx') || f.name.endsWith('.pdf'))
       .sort((a, b) => new Date(b.modified) - new Date(a.modified));
 
-    const uploaded = readdirSync(uploadsDir)
-      .map(name => {
-        const stat = statSync(join(uploadsDir, name));
-        return { name, size: stat.size, modified: stat.mtime.toISOString() };
-      })
+    const uploaded = listFilesRecursive(uploadsDir)
       .sort((a, b) => new Date(b.modified) - new Date(a.modified));
 
     res.json({ generated, uploaded });
   } catch (err) {
     console.error('Error listing documents:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/documents/:folder', (req, res) => {
+  try {
+    const { folder } = req.params;
+    const { projectId } = req.query;
+    const filename = String(req.query.filename || '');
+    if (!['output', 'uploads'].includes(folder)) return res.status(400).json({ error: 'Invalid folder' });
+    if (!filename) return res.status(400).json({ error: 'filename is required' });
+    const safeName = safeRelativeUploadPath(filename, filename);
+
+    let basePath;
+    if (projectId) {
+      basePath = getProjectPath(projectId, folder);
+      if (!basePath) return res.status(400).json({ error: 'Invalid project ID' });
+    } else {
+      basePath = folder === 'output' ? OUTPUT_DIR : UPLOADS_DIR;
+    }
+
+    const filePath = join(basePath, safeName);
+    if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
+    rmSync(filePath);
+    res.json({ success: true });
+  } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });

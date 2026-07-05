@@ -36,6 +36,11 @@ function readCodexOAuth() {
   } catch { return null; }
 }
 
+function codexOAuthModel(profile) {
+  const model = profile.codexModel || 'gpt-5';
+  return model === 'gpt-5-codex' ? 'gpt-5' : model;
+}
+
 /**
  * Get the primary AI provider configuration (backward-compatible).
  * Priority: explicit API key (env or profile) > Claude Code OAuth.
@@ -54,7 +59,7 @@ export function getProviderConfig() {
   }
   if (provider === 'codex-cli') {
     const codex = readCodexOAuth();
-    const cModel = profile.codexModel || 'gpt-5-codex';
+    const cModel = codexOAuthModel(profile);
     if (codex?.accessToken) {
       return { provider: 'codex', model: cModel, apiKey: null, accessToken: codex.accessToken, accountId: codex.accountId, useClaudeOAuth: false, configured: true };
     }
@@ -113,11 +118,19 @@ export function buildAttempts() {
     attempts.push({ kind: 'anthropic-oauth', model, accessToken: claude.accessToken, label: 'Claude Max (OAuth fallback)' });
   }
 
-  // Fallback 2: Codex / ChatGPT OAuth (~/.codex/auth.json)
+  const anthropicKey = process.env.ANTHROPIC_API_KEY || profile.aiApiKey || '';
+  if (anthropicKey && !has('anthropic-key')) {
+    const model = /claude/i.test(profile.aiModel || '') ? profile.aiModel : 'claude-sonnet-4-6';
+    attempts.push({ kind: 'anthropic-key', model, apiKey: anthropicKey, label: 'Anthropic (API key fallback)' });
+  }
+
+  // Codex / ChatGPT OAuth is not a safe implicit fallback: ChatGPT accounts can
+  // reject Codex endpoint models that look valid in the UI. Use it only when the
+  // user explicitly selects Codex as the primary provider.
   const codex = readCodexOAuth();
-  if (codex) {
+  if (profile.aiProvider === 'codex-cli' && codex) {
     if (codex.accessToken && !has('codex-oauth')) {
-      attempts.push({ kind: 'codex-oauth', model: profile.codexModel || 'gpt-5-codex', accessToken: codex.accessToken, accountId: codex.accountId, label: 'Codex/ChatGPT (OAuth fallback)' });
+      attempts.push({ kind: 'codex-oauth', model: codexOAuthModel(profile), accessToken: codex.accessToken, accountId: codex.accountId, label: 'Codex/ChatGPT (OAuth fallback)' });
     } else if (codex.apiKey && !has('openai')) {
       attempts.push({ kind: 'openai', model: profile.codexModel || 'gpt-5', apiKey: codex.apiKey, label: 'OpenAI (Codex API key fallback)' });
     }
@@ -284,7 +297,7 @@ function extractUsageFor(a, data) {
 function isRetryable(status, body = '') {
   if (status === 401 || status === 403 || status === 429) return true;
   if (status >= 500) return true;
-  if (status === 400 && /credit|quota|insufficient|balance|billing/i.test(body)) return true;
+  if (status === 400 && /credit|quota|insufficient|balance|billing|not supported|unsupported model/i.test(body)) return true;
   return false;
 }
 
