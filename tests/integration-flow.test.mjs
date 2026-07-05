@@ -4,7 +4,8 @@ import { writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const BASE_URL = 'http://localhost:6831';
+const BASE_URL = process.env.CONTRACTOR_INTEGRATION_BASE_URL || 'http://localhost:6831';
+const apiDescribe = process.env.CONTRACTOR_INTEGRATION_BASE_URL ? describe : describe.skip;
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // Track created projects for cleanup
@@ -51,7 +52,7 @@ async function listProjects() {
 
 // ─── Test 1: Chat endpoint accepts projectId ──────────────────────────────────
 
-describe('Chat endpoint', () => {
+apiDescribe('Chat endpoint', () => {
   it('accepts projectId without rejecting the request body', async () => {
     // We can't actually call AI, but we can verify the endpoint does not return
     // a 400 for having projectId in the body — it should either stream or return
@@ -96,7 +97,7 @@ describe('Chat endpoint', () => {
 
 // ─── Test 2: Multi-doc form persistence ──────────────────────────────────────
 
-describe('Multi-doc form persistence', () => {
+apiDescribe('Multi-doc form persistence', () => {
   let projectId;
 
   before(async () => {
@@ -199,7 +200,7 @@ describe('Multi-doc form persistence', () => {
 
 // ─── Test 3: Legacy formState migration ──────────────────────────────────────
 
-describe('Legacy formState migration', () => {
+apiDescribe('Legacy formState migration', () => {
   let projectId;
   let projectDir;
 
@@ -284,7 +285,7 @@ describe('Legacy formState migration', () => {
 
 // ─── Test 5: Chat system prompt multi-doc awareness ───────────────────────────
 
-describe('Chat system prompt multi-doc awareness', () => {
+apiDescribe('Chat system prompt multi-doc awareness', () => {
   let projectId;
 
   before(async () => {
@@ -349,7 +350,7 @@ describe('Chat system prompt multi-doc awareness', () => {
 
 // ─── Test 6: Project CRUD integrity ──────────────────────────────────────────
 
-describe('Project CRUD integrity', () => {
+apiDescribe('Project CRUD integrity', () => {
   it('create → read → delete round-trip', async () => {
     const project = await createProject('Integration Test CRUD');
     const id = project.id;
@@ -402,7 +403,7 @@ describe('Project CRUD integrity', () => {
 
 // ─── Test 8: Document analysis regressions ───────────────────────────────────
 
-describe('Document analysis regressions', () => {
+apiDescribe('Document analysis regressions', () => {
   let projectId;
 
   before(async () => {

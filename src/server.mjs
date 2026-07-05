@@ -35,7 +35,7 @@ import mammoth from 'mammoth';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig, buildAttempts } from './ai-provider.mjs';
-import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
+import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset, isEffectivelyEmptyClausesDb } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
 import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, loadRuntimeSkills, saveRuntimeSkill, USER_SKILLS_DIR } from './runtime-skills.mjs';
 import { createContractorServices } from './contractor-services.mjs';
@@ -122,7 +122,10 @@ if (!existsSync(clausesDbPath)) {
     const userHash = clausesContentHash(user);
     const sampleHash = clausesContentHash(sample);
     const priorDefaults = new Set(sample._previousDefaultHashes || []);
-    if (userHash !== sampleHash && priorDefaults.has(userHash)) {
+    if (isEffectivelyEmptyClausesDb(user) && !isEffectivelyEmptyClausesDb(sample)) {
+      copyFileSync(clausesSamplePath, clausesDbPath);
+      console.log('Clause database was empty — initialized from bundled clauses.');
+    } else if (userHash !== sampleHash && priorDefaults.has(userHash)) {
       copyFileSync(clausesSamplePath, clausesDbPath);
       console.log('Clause database was the unmodified default — refreshed to the new bundled clauses.');
     }
