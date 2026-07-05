@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { Buffer } from 'node:buffer';
 import {
   decodeMultipartFilename,
+  displayRelativePath,
   safeRelativeUploadPath,
 } from '../src/upload-paths.mjs';
 
@@ -21,6 +22,16 @@ describe('upload path helpers', () => {
     );
   });
 
+  it('decodes legacy mojibake folder paths for display', () => {
+    const hebrewPath = 'תיקיה/הצעת מחיר.pdf';
+    const mojibakePath = hebrewPath
+      .split('/')
+      .map(part => Buffer.from(part, 'utf8').toString('latin1'))
+      .join('/');
+
+    assert.equal(displayRelativePath(mojibakePath), hebrewPath);
+  });
+
   it('removes traversal segments from relative paths', () => {
     assert.equal(
       safeRelativeUploadPath('x.docx', '../safe/../../file.docx'),
@@ -36,4 +47,3 @@ describe('upload path helpers', () => {
     assert.ok(safe.endsWith('.docx'));
   });
 });
-
