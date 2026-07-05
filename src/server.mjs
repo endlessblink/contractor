@@ -41,7 +41,7 @@ import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, l
 import { createContractorServices } from './contractor-services.mjs';
 import { validateForm } from './shared/form-validation.mjs';
 import { runContractorMcpServer } from './mcp-server.mjs';
-import { decodeMultipartFilename, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
+import { decodeMultipartFilename, displayRelativePath, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
 
 const require = createRequire(import.meta.url);
 let pdfParser = null;
@@ -1294,9 +1294,13 @@ app.get('/api/references', (_req, res) => {
           }
           const ext = name.split('.').pop().toLowerCase();
           if (!['docx', 'doc', 'pdf'].includes(ext)) continue;
+          const displayRel = displayRelativePath(relPath ? `${relPath}/${name}` : name);
+          const displayParts = displayRel.split('/');
+          const displayName = displayParts.pop() || name;
           results.push({
-            name,
-            folder: relPath || undefined,
+            name: displayName,
+            folder: displayParts.length ? displayParts.join('/') : undefined,
+            storageName: relPath ? `${relPath}/${name}` : name,
             source,
             size: s.size,
             modified: s.mtime.toISOString(),
@@ -1319,7 +1323,32 @@ app.delete('/api/references/:filename', (req, res) => {
   try {
     const filename = req.query.filename || req.params.filename;
     const safeName = safeRelativeUploadPath(filename, filename);
-    const filePath = join(DATA_DIR, 'references', safeName);
+    const directPath = join(DATA_DIR, 'references', safeName);
+    let filePath = directPath;
+    if (!existsSync(filePath)) {
+      const wanted = displayRelativePath(filename);
+      const refsRoot = join(DATA_DIR, 'references');
+      const stack = [{ dir: refsRoot, rel: '' }];
+      while (stack.length > 0) {
+        const { dir, rel } = stack.pop();
+        let entries;
+        try { entries = readdirSync(dir); } catch { continue; }
+        for (const name of entries) {
+          const fullPath = join(dir, name);
+          const relPath = rel ? `${rel}/${name}` : name;
+          try {
+            const stat = statSync(fullPath);
+            if (stat.isDirectory()) {
+              stack.push({ dir: fullPath, rel: relPath });
+            } else if (relPath === filename || displayRelativePath(relPath) === wanted) {
+              filePath = fullPath;
+              break;
+            }
+          } catch { /* skip unreadable */ }
+        }
+        if (filePath !== directPath) break;
+      }
+    }
     if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
     rmSync(filePath);
     res.json({ success: true });

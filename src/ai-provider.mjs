@@ -18,6 +18,20 @@ function loadProfile() {
   } catch { return {}; }
 }
 
+function readEnvKey(name) {
+  if (process.env[name]) return process.env[name];
+  for (const dir of [DATA_DIR, APP_DIR]) {
+    try {
+      const raw = readFileSync(join(dir, '.env'), 'utf-8');
+      for (const line of raw.split('\n')) {
+        const match = line.match(/^\s*([^#=]+?)\s*=\s*(.*?)\s*$/);
+        if (match?.[1] === name && match[2]) return match[2].replace(/^["']|["']$/g, '');
+      }
+    } catch { /* no local env file */ }
+  }
+  return '';
+}
+
 function readClaudeOAuth() {
   try {
     const data = JSON.parse(readFileSync(join(homedir(), '.claude', '.credentials.json'), 'utf-8'));
@@ -69,7 +83,7 @@ export function getProviderConfig() {
     return { provider: 'codex', model: cModel, apiKey: null, accessToken: null, useClaudeOAuth: false, configured: false };
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY || profile.aiApiKey || '';
+  const apiKey = readEnvKey('ANTHROPIC_API_KEY') || profile.aiApiKey || '';
   if (apiKey) {
     return { provider, model, apiKey, accessToken: null, useClaudeOAuth: false, configured: true };
   }
@@ -118,7 +132,7 @@ export function buildAttempts() {
     attempts.push({ kind: 'anthropic-oauth', model, accessToken: claude.accessToken, label: 'Claude Max (OAuth fallback)' });
   }
 
-  const anthropicKey = process.env.ANTHROPIC_API_KEY || profile.aiApiKey || '';
+  const anthropicKey = readEnvKey('ANTHROPIC_API_KEY') || profile.aiApiKey || '';
   if (anthropicKey && !has('anthropic-key')) {
     const model = /claude/i.test(profile.aiModel || '') ? profile.aiModel : 'claude-sonnet-4-6';
     attempts.push({ kind: 'anthropic-key', model, apiKey: anthropicKey, label: 'Anthropic (API key fallback)' });

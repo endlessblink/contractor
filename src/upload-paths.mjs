@@ -15,6 +15,10 @@ export function decodeMultipartFilename(value) {
   return raw;
 }
 
+export function decodeLegacyFilename(value) {
+  return decodeMultipartFilename(value);
+}
+
 function byteLength(value) {
   return Buffer.byteLength(value, 'utf8');
 }
@@ -56,6 +60,15 @@ export function safeRelativeUploadPath(originalName, relativePath) {
   return segments.length ? segments.join('/') : safePathSegment(originalName || 'upload', { preserveExtension: true });
 }
 
+export function displayRelativePath(relativePath) {
+  return String(relativePath || '')
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter(Boolean)
+    .map(decodeLegacyFilename)
+    .join('/');
+}
+
 export function uniqueUploadDestination(rootDir, relativePath) {
   const safeRelativePath = safeRelativeUploadPath(relativePath, relativePath);
   const parts = safeRelativePath.split('/');
@@ -81,4 +94,3 @@ export function uniqueUploadDestination(rootDir, relativePath) {
 
   throw new Error(`Could not create unique filename for ${filename}`);
 }
-
