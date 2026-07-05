@@ -11806,7 +11806,8 @@
 
       const sourceFileList = (Array.isArray(extraction.sourceFiles) ? extraction.sourceFiles : (extraction.sourceFiles ? [extraction.sourceFiles] : []))
         .map(decodeLegacyFilename)
-        .filter(Boolean);
+        .filter(Boolean)
+        .filter((name, index, list) => list.indexOf(name) === index);
       const sourceFileItems = sourceFileList
         .map(name => `<li>${escapeHtml(name)}</li>`)
         .join('');
