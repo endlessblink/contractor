@@ -1,6 +1,6 @@
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'fs';
+import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, readdirSync, statSync } from 'fs';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,6 +59,26 @@ function seedFileIfMissingOrEmpty({ src, dest, emptyCheck }) {
   return false;
 }
 
+function copyDirectoryMissingOnly(srcDir, destDir) {
+  if (!existsSync(srcDir)) return 0;
+  if (srcDir === destDir) return 0;
+
+  let copied = 0;
+  mkdirSync(destDir, { recursive: true });
+  for (const name of readdirSync(srcDir)) {
+    const src = join(srcDir, name);
+    const dest = join(destDir, name);
+    const stat = statSync(src);
+    if (stat.isDirectory()) {
+      copied += copyDirectoryMissingOnly(src, dest);
+    } else if (!existsSync(dest)) {
+      copyFileSync(src, dest);
+      copied += 1;
+    }
+  }
+  return copied;
+}
+
 export function initUserDataDir() {
   const dirs = ['knowledge', 'output', 'uploads', 'projects', 'references', 'skills'];
   for (const d of dirs) mkdirSync(join(USER_DATA_DIR, d), { recursive: true });
@@ -100,6 +120,11 @@ export function initUserDataDir() {
       }
     }
   }
+
+  copyDirectoryMissingOnly(
+    join(SNAPSHOT_DIR, 'data', 'references'),
+    join(USER_DATA_DIR, 'references')
+  );
 }
 
 export function resolveAsset(...parts) {

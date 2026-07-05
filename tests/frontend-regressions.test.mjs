@@ -40,6 +40,11 @@ describe('frontend CV import regressions', () => {
     assert.ok(indexHtml.includes("const analyzeSource = options.isReference ? 'references' : folder;"), 'rendered file cards should preserve output vs uploads source');
     assert.ok(!indexHtml.includes("const analyzeSource = options.isReference ? 'references' : 'uploads';"), 'generated output files must not be analyzed as uploads');
   });
+
+  it('restores the CV workspace from ?view=cv on page load', () => {
+    assert.ok(indexHtml.includes("['home', 'clients', 'projects', 'cv'].includes(urlView)"), 'URL restore should allow the CV hub view');
+    assert.ok(indexHtml.includes("case 'cv': renderCvWorkspace(); break;"), 'CV hub view should render the CV workspace');
+  });
 });
 
 describe('frontend Markdown import regressions', () => {

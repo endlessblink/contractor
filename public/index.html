@@ -14513,7 +14513,7 @@
         window._allProjects = projRes.projects || [];
 
         // 1. If URL explicitly says a hub view → go there
-        if (urlView === 'home' || urlView === 'clients' || urlView === 'projects') {
+        if (['home', 'clients', 'projects', 'cv'].includes(urlView)) {
           navigate(urlView);
           return;
         }
