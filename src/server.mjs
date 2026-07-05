@@ -41,6 +41,7 @@ import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, l
 import { createContractorServices } from './contractor-services.mjs';
 import { validateForm } from './shared/form-validation.mjs';
 import { runContractorMcpServer } from './mcp-server.mjs';
+import { decodeMultipartFilename, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
 
 const require = createRequire(import.meta.url);
 let pdfParser = null;
@@ -1023,8 +1024,7 @@ ${existingClauseIds.join(', ')}
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
   filename: (_req, file, cb) => {
-    const ts = Date.now();
-    cb(null, `${ts}_${file.originalname}`);
+    cb(null, `${Date.now()}_${Math.random().toString(36).slice(2)}_${decodeMultipartFilename(file.originalname).split('.').pop() || 'upload'}`);
   },
 });
 
@@ -1052,7 +1052,7 @@ const dynamicUpload = multer({
       cb(null, dest);
     },
     filename: (_req, file, cb) => {
-      cb(null, `${Date.now()}_${file.originalname}`);
+      cb(null, `${Date.now()}_${Math.random().toString(36).slice(2)}_${decodeMultipartFilename(file.originalname).split('.').pop() || 'upload'}`);
     },
   }),
 });
@@ -1215,19 +1215,24 @@ app.post('/api/references/upload', (req, res, next) => { console.log('[upload-re
 
     const results = [];
     const refsDir = join(DATA_DIR, 'references');
+    const relativePaths = Array.isArray(req.body?.relativePaths)
+      ? req.body.relativePaths
+      : (req.body?.relativePaths ? [req.body.relativePaths] : []);
 
     console.log('[upload-references] Saving to:', refsDir);
-    for (const file of files) {
-      const destPath = join(refsDir, file.originalname);
+    files.forEach((file, index) => {
+      const relativePath = safeRelativeUploadPath(file.originalname, relativePaths[index]);
+      const { path: destPath, relativePath: savedRelativePath } = uniqueUploadDestination(refsDir, relativePath);
       const fileData = readFileSync(file.path);
       writeFileSync(destPath, fileData);
       rmSync(file.path);
-      results.push({ filename: file.originalname, size: file.size });
-      console.log('[upload-references] Saved:', file.originalname, fileData.length, 'bytes');
-    }
+      results.push({ filename: savedRelativePath, size: file.size });
+      console.log('[upload-references] Saved:', savedRelativePath, fileData.length, 'bytes');
+    });
 
     res.json({ success: true, uploaded: results.length, files: results });
   } catch (err) {
+    console.error('[upload-references] Error:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -2863,11 +2868,28 @@ app.post('/api/upload', dynamicUpload.array('files', 20), (req, res) => {
     if (files.length === 0) {
       return res.status(400).json({ error: 'No files uploaded.' });
     }
+    const projectId = req.query.projectId || req.body?.projectId;
+    let uploadRoot = UPLOADS_DIR;
+    if (projectId) {
+      const projPath = getProjectPath(projectId, 'uploads');
+      if (projPath) uploadRoot = projPath;
+    }
+    const relativePaths = Array.isArray(req.body?.relativePaths)
+      ? req.body.relativePaths
+      : (req.body?.relativePaths ? [req.body.relativePaths] : []);
+    const saved = files.map((file, index) => {
+      const relativePath = safeRelativeUploadPath(file.originalname, relativePaths[index]);
+      const { path: destPath, relativePath: savedRelativePath } = uniqueUploadDestination(uploadRoot, relativePath);
+      const fileData = readFileSync(file.path);
+      writeFileSync(destPath, fileData);
+      rmSync(file.path);
+      return { filename: savedRelativePath, originalName: decodeMultipartFilename(file.originalname), size: file.size };
+    });
 
     res.json({
       success: true,
-      uploaded: files.length,
-      files: files.map(f => ({ filename: f.filename, originalName: f.originalname, size: f.size })),
+      uploaded: saved.length,
+      files: saved,
     });
   } catch (err) {
     console.error('Upload error:', err);

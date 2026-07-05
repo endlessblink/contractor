@@ -9740,7 +9740,12 @@
       uploadStatus.className = 'upload-status';
 
       const formData = new FormData();
-      Array.from(files).forEach(f => { formData.append('files', f); console.log('[UPLOAD-DEBUG] File:', f.name, f.size, 'bytes'); });
+      Array.from(files).forEach(f => {
+        const relativePath = f.webkitRelativePath || f.name;
+        formData.append('files', f, relativePath);
+        formData.append('relativePaths', relativePath);
+        console.log('[UPLOAD-DEBUG] File:', relativePath, f.size, 'bytes');
+      });
 
       try {
         const response = await fetch('/api/references/upload', {
@@ -9761,6 +9766,7 @@
         uploadStatus.textContent = `${count} קבצ${count > 1 ? 'ים' : ''} הועל${count > 1 ? 'ו' : ''} בהצלחה!`;
         uploadStatus.className = 'upload-status success';
         fileInput.value = '';
+        if (folderInput) folderInput.value = '';
         loadDocuments();
 
       } catch (err) {
@@ -11345,7 +11351,11 @@
       uploadStatus.className = 'upload-status';
 
       const formData = new FormData();
-      Array.from(files).forEach(f => formData.append('files', f));
+      Array.from(files).forEach(f => {
+        const relativePath = f.webkitRelativePath || f.name;
+        formData.append('files', f, relativePath);
+        formData.append('relativePaths', relativePath);
+      });
 
       const projectParam = currentProjectId ? `?projectId=${encodeURIComponent(currentProjectId)}` : '';
 
@@ -11365,6 +11375,7 @@
         uploadStatus.textContent = `${count} קבצ${count > 1 ? 'ים' : ''} הועל${count > 1 ? 'ו' : ''} בהצלחה!`;
         uploadStatus.className = 'upload-status success';
         fileInput.value = '';
+        if (folderInput) folderInput.value = '';
         loadDocuments();
       } catch (err) {
         console.error('Upload error:', err);
