@@ -27,7 +27,7 @@ import mammoth from 'mammoth';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
-import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
+import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset, isEffectivelyEmptyClausesDb } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
 import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, loadRuntimeSkills, saveRuntimeSkill, USER_SKILLS_DIR } from './runtime-skills.mjs';
 
@@ -96,6 +96,17 @@ if (!existsSync(clausesDbPath)) {
   } else {
     writeFileSync(clausesDbPath, JSON.stringify({ clauses: {}, serviceTemplates: [], paymentPatterns: [], standardTerms: {} }, null, 2), 'utf-8');
   }
+} else if (existsSync(clausesSamplePath)) {
+  // Older installs can carry an empty skeleton, which loads as "no clauses".
+  // Anything with content in it is the user's and stays untouched.
+  try {
+    const sample = JSON.parse(readFileSync(clausesSamplePath, 'utf-8'));
+    const user = JSON.parse(readFileSync(clausesDbPath, 'utf-8'));
+    if (isEffectivelyEmptyClausesDb(user) && !isEffectivelyEmptyClausesDb(sample)) {
+      copyFileSync(clausesSamplePath, clausesDbPath);
+      console.log('Clause database was empty — initialized from sample.');
+    }
+  } catch { /* on any error, leave the user's DB untouched */ }
 }
 
 // ─── Load clause database on startup ─────────────────────────────────────────
