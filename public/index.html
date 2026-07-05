@@ -2669,7 +2669,15 @@
     .extraction-panel { background: var(--panel-bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
     .extraction-panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .extraction-panel-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
-    .extraction-panel-actions { display: flex; gap: 6px; }
+    .extraction-panel-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .extraction-summary { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .extraction-summary-line { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+    .extraction-summary-strong { color: var(--text-primary); font-weight: 700; }
+    .extraction-source-list { margin: 8px 0 0; padding: 8px 18px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; line-height: 1.6; max-height: 160px; overflow: auto; }
+    .extraction-source-list.collapsed { display: none; }
+    .extraction-review-toggle { background: var(--elevated-bg); color: var(--text-secondary); border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-family: inherit; }
+    .extraction-review-toggle:hover { color: var(--accent-text); border-color: var(--accent-border); }
+    .extraction-items.collapsed { display: none; }
     .extraction-item { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 8px; transition: opacity 0.2s; }
     .extraction-item-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
     .extraction-item-category { font-size: 11px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -11776,6 +11784,18 @@
       projectTermination:     'סיום הפרויקט',
     };
 
+    function decodeLegacyFilename(name) {
+      const raw = String(name || '');
+      if (!/[ÃÂ×Ø]/.test(raw)) return raw;
+      try {
+        const bytes = new Uint8Array(Array.from(raw, ch => ch.charCodeAt(0) & 0xff));
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return decoded && !decoded.includes('\uFFFD') ? decoded : raw;
+      } catch {
+        return raw;
+      }
+    }
+
     function renderExtractionPanel(extraction) {
       const panel = document.createElement('div');
       panel.className = 'extraction-panel';
@@ -11784,17 +11804,36 @@
       const clauses = (extraction.items && extraction.items.newClauses) ? extraction.items.newClauses : [];
       const pendingClauses = clauses.filter(c => c.status !== 'approved' && c.status !== 'rejected');
 
-      const sourceFiles = Array.isArray(extraction.sourceFiles) ? extraction.sourceFiles.join(', ') : (extraction.sourceFiles || '');
+      const sourceFileList = (Array.isArray(extraction.sourceFiles) ? extraction.sourceFiles : (extraction.sourceFiles ? [extraction.sourceFiles] : []))
+        .map(decodeLegacyFilename)
+        .filter(Boolean);
+      const sourceFileItems = sourceFileList
+        .map(name => `<li>${escapeHtml(name)}</li>`)
+        .join('');
+      const categoryCounts = pendingClauses.reduce((acc, clause) => {
+        const key = CATEGORY_NAMES[clause.category] || clause.category || 'ללא קטגוריה';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+      }, {});
+      const categorySummary = Object.entries(categoryCounts)
+        .map(([name, count]) => `${name} (${count})`)
+        .join(' · ') || 'לא נמצאו קטגוריות';
 
       panel.innerHTML = `
         <div class="extraction-panel-header">
-          <div class="extraction-panel-title">&#128269; ניתוח: ${escapeHtml(sourceFiles)} — ${pendingClauses.length} סעיפים</div>
+          <div class="extraction-panel-title">&#128269; נמצאו ${pendingClauses.length} סעיפים חדשים</div>
           <div class="extraction-panel-actions">
-            <button class="analyze-bar-btn" style="font-size:12px;padding:4px 10px" data-action="approve-all" data-id="${escapeAttr(extraction.id)}">אשר הכל</button>
-            <button class="extraction-dismiss-btn" style="padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer;border:1px solid var(--border)" data-action="reject-all" data-id="${escapeAttr(extraction.id)}">דחה הכל</button>
+            <button class="analyze-bar-btn" style="font-size:12px;padding:6px 12px" data-action="approve-all" data-id="${escapeAttr(extraction.id)}">אשר הכל והוסף למאגר</button>
+            <button class="extraction-dismiss-btn" style="padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;border:1px solid var(--border)" data-action="reject-all" data-id="${escapeAttr(extraction.id)}">דחה הכל</button>
           </div>
         </div>
-        <div class="extraction-items" data-extraction-id="${escapeAttr(extraction.id)}"></div>
+        <div class="extraction-summary">
+          <div class="extraction-summary-line"><span class="extraction-summary-strong">מסמכים:</span> ${sourceFileList.length || 0} מסמכים נותחו</div>
+          <div class="extraction-summary-line"><span class="extraction-summary-strong">קטגוריות:</span> ${escapeHtml(categorySummary)}</div>
+          ${sourceFileList.length ? `<button type="button" class="extraction-review-toggle" data-action="toggle-sources" aria-expanded="false">הצג מסמכים</button><ul class="extraction-source-list collapsed">${sourceFileItems}</ul>` : ''}
+        </div>
+        <button type="button" class="extraction-review-toggle" data-action="toggle-review" aria-expanded="false">פתח לבדיקה פרטנית</button>
+        <div class="extraction-items collapsed" data-extraction-id="${escapeAttr(extraction.id)}"></div>
       `;
 
       const itemsContainer = panel.querySelector('.extraction-items');
@@ -11831,10 +11870,24 @@
         if (action === 'approve-all') {
           await approveKbExtraction(extractionId, null);
           panel.querySelectorAll('.extraction-item').forEach(el => el.classList.add('approved'));
-          analyzeKbStatus.textContent = 'כל הסעיפים אושרו';
+          panel.querySelector('.extraction-items')?.classList.add('collapsed');
+          panel.querySelector('.extraction-review-toggle')?.setAttribute('aria-expanded', 'false');
+          analyzeKbStatus.textContent = 'כל הסעיפים אושרו ונוספו למאגר';
         } else if (action === 'reject-all') {
           await rejectKbExtraction(extractionId, null);
           panel.querySelectorAll('.extraction-item').forEach(el => el.classList.add('rejected'));
+          panel.querySelector('.extraction-items')?.classList.add('collapsed');
+          analyzeKbStatus.textContent = 'כל הסעיפים נדחו';
+        } else if (action === 'toggle-review') {
+          const items = panel.querySelector('.extraction-items');
+          const isCollapsed = items.classList.toggle('collapsed');
+          btn.setAttribute('aria-expanded', String(!isCollapsed));
+          btn.textContent = isCollapsed ? 'פתח לבדיקה פרטנית' : 'סגור בדיקה פרטנית';
+        } else if (action === 'toggle-sources') {
+          const sources = panel.querySelector('.extraction-source-list');
+          const isCollapsed = sources.classList.toggle('collapsed');
+          btn.setAttribute('aria-expanded', String(!isCollapsed));
+          btn.textContent = isCollapsed ? 'הצג מסמכים' : 'הסתר מסמכים';
         } else if (btn.classList.contains('extraction-approve') && clauseId) {
           await approveKbExtraction(extractionId, [clauseId]);
           btn.closest('.extraction-item').classList.add('approved');

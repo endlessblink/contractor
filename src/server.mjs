@@ -1463,7 +1463,7 @@ app.post('/api/references/analyze', async (req, res) => {
       id: extractionId,
       createdAt: new Date().toISOString(),
       status: 'pending',
-      sourceFiles: filesToAnalyze.map(f => f.name),
+      sourceFiles: filesToAnalyze.map(f => displayRelativePath(f.name)),
       items: {
         newClauses: (parsed.newClauses || []).map(c => ({ ...c, status: 'pending' })),
         newServiceTemplates: (parsed.newServiceTemplates || []).map(t => ({ ...t, status: 'pending' })),
@@ -1490,6 +1490,19 @@ app.post('/api/references/analyze', async (req, res) => {
 
 // ─── Extraction review endpoints ──────────────────────────────────────────────
 
+function normalizeExtractionSourceFiles(sourceFiles) {
+  if (Array.isArray(sourceFiles)) return sourceFiles.map(displayRelativePath).filter(Boolean);
+  if (sourceFiles) return [displayRelativePath(sourceFiles)].filter(Boolean);
+  return [];
+}
+
+function extractionResponse(data) {
+  return {
+    ...data,
+    sourceFiles: normalizeExtractionSourceFiles(data.sourceFiles),
+  };
+}
+
 // List pending extractions
 app.get('/api/extractions', (_req, res) => {
   try {
@@ -1503,7 +1516,7 @@ app.get('/api/extractions', (_req, res) => {
           id: data.id,
           createdAt: data.createdAt,
           status: data.status,
-          sourceFiles: data.sourceFiles,
+          sourceFiles: normalizeExtractionSourceFiles(data.sourceFiles),
           summary: data.summary,
         });
       }
@@ -1523,7 +1536,7 @@ app.get('/api/extractions/:id', (req, res) => {
     const filePath = join(DATA_DIR, 'knowledge', 'pending-extractions', `${id}.json`);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'Extraction not found' });
     const data = JSON.parse(readFileSync(filePath, 'utf-8'));
-    res.json(data);
+    res.json(extractionResponse(data));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
