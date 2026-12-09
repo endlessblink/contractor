@@ -6185,11 +6185,12 @@
               <div class="field-row cols-1">
                 <div class="field-group">
                   <label>סוג מסמך <span class="required">*</span></label>
-                  <select name="docType">
+                  <select name="docType" required>
                     <option value="quote">הצעת מחיר</option>
                     <option value="order">הזמנת עבודה</option>
                     <option value="contract">חוזה</option>
                   </select>
+                  <div id="docTypeLoadError" role="alert" hidden style="margin-top:6px;font-size:0.8rem;color:var(--text-secondary);">לא הצלחתי לטעון את סוגי המסמכים. <button type="button" onclick="location.reload()" style="background:none;border:0;padding:0;font:inherit;color:var(--accent-text);text-decoration:underline;cursor:pointer;">נסה שוב</button></div>
                 </div>
               </div>
               <div class="field-row cols-2">
@@ -8403,9 +8404,9 @@
     (async function populateDocTypes() {
       try {
         const res = await fetch('/api/document-types');
-        if (!res.ok) return;
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        if (!data.types || data.types.length === 0) return;
+        if (!data.types || data.types.length === 0) throw new Error('empty list');
         const select = docForm.querySelector('[name="docType"]');
         // Remember current selection
         const currentVal = select.value;
@@ -8422,7 +8423,12 @@
         if ([...select.options].some(o => o.value === currentVal)) {
           select.value = currentVal;
         }
-      } catch { /* fallback to hardcoded options */ }
+      } catch (e) {
+        // Say so instead of offering a built-in list that may not match the server.
+        console.error('Document types failed to load:', e);
+        docForm.querySelector('[name="docType"]').disabled = true;
+        document.getElementById('docTypeLoadError').hidden = false;
+      }
     })();
 
     // Always show clauses section, filtered by document type
@@ -12332,6 +12338,7 @@
 
     // ── Onboarding Wizard Logic ──
     var _obStep = 1;
+    var _obSteps = 3; // the 4th step (example data) exists only in development mode
     window.showOnboarding = function() {
       var el = document.getElementById('onboardingOverlay');
       if (el) { el.style.display = 'flex'; updateObStep(1); }
@@ -12340,7 +12347,7 @@
       _obStep = step;
       document.querySelectorAll('.ob-step').forEach(function(s) { s.style.display = parseInt(s.dataset.step) === step ? 'block' : 'none'; });
       var dots = document.getElementById('obDots');
-      if (dots) { dots.innerHTML = [1,2,3,4].map(function(i) { return '<div style="width:8px;height:8px;border-radius:50%;background:' + (i === step ? 'var(--accent)' : i < step ? 'var(--accent-text)' : 'var(--border-strong)') + ';transition:all 150ms;"></div>'; }).join(''); }
+      if (dots) { dots.innerHTML = [1,2,3,4].slice(0, _obSteps).map(function(i) { return '<div style="width:8px;height:8px;border-radius:50%;background:' + (i === step ? 'var(--accent)' : i < step ? 'var(--accent-text)' : 'var(--border-strong)') + ';transition:all 150ms;"></div>'; }).join(''); }
     }
     // Check Claude Code availability when onboarding step 2 loads
     window.showOnboardingAiStep = function() {
@@ -12398,6 +12405,7 @@
         var p = document.getElementById('obPhone').value.trim(); if (p) body.phone = p;
         if (Object.keys(body).length) fetch('/api/user-profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       }
+      if (_obStep >= _obSteps) { window.obFinish(); return; }
       if (_obStep < 4) {
         updateObStep(_obStep + 1);
         if (_obStep === 2) showOnboardingAiStep();
@@ -12562,6 +12570,7 @@
         const res = await fetch('/api/setup-status');
         if (res.ok) {
           const status = await res.json();
+          _obSteps = status.demoEnabled ? 4 : 3;
           if (!status.setupComplete && !status.hasProfile) {
             showOnboarding();
             return;

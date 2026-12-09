@@ -1114,6 +1114,9 @@ app.post('/api/user-profile/logo', upload.single('logo'), (req, res) => {
   }
 });
 
+// The example client and project are a development aid: on only with CONTRACTOR_DEMO=1.
+const DEMO_ENABLED = process.env.CONTRACTOR_DEMO === '1';
+
 app.get('/api/setup-status', (_req, res) => {
   res.json({
     setupComplete: userProfile.setupComplete,
@@ -1121,6 +1124,7 @@ app.get('/api/setup-status', (_req, res) => {
     hasLogo: !!userProfile.logoPath,
     version: CURRENT_VERSION,
     update: global._updateAvailable || null,
+    demoEnabled: DEMO_ENABLED,
   });
 });
 
@@ -2480,6 +2484,7 @@ app.post('/api/cv-versions/:id/generate', async (req, res) => {
 // ─── Demo data endpoints ───────────────────────────────────────────────────────
 
 app.post('/api/load-demo', (req, res) => {
+  if (!DEMO_ENABLED) return res.status(404).json({ error: 'Demo data is available only in development mode' });
   try {
     const now = new Date().toISOString();
 

@@ -78,6 +78,7 @@ before(async () => {
       ...process.env,
       PORT: String(PORT),
       CONTRACTOR_DATA_DIR: TEMP_DIR,
+      CONTRACTOR_DEMO: '1',
       ANTHROPIC_API_KEY: '',
       NODE_ENV: 'test',
     },
