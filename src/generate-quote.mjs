@@ -22,8 +22,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { IS_PKG, resolveData } from "./app-paths.mjs";
 import { processDocData } from "./shared/doc-skills/index.mjs";
+import { parseServiceDetails, stripBullet, isOptionMetaLine } from "./shared/doc-skills/service-options.mjs";
 
-import { parseServiceDetails, stripBullet, isOptionMetaLine } from './shared/doc-skills/service-options.mjs';
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const __filename = fileURLToPath(import.meta.url);
