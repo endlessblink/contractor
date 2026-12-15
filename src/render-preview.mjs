@@ -6,6 +6,7 @@
  */
 
 import { processDocData } from './shared/doc-skills/index.mjs';
+import { parseServiceDetails, isOptionMetaLine } from './shared/doc-skills/service-options.mjs';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -445,36 +446,12 @@ export function renderPreviewHTML(data, options = {}) {
     parts.push('<div class="doc-section">');
     parts.push('<h2 class="doc-section-header">פירוט השירות</h2>');
 
-    const lines = serviceDetails.split('\n').filter(l => l.trim());
-    const sdOptions = [];
-    const plainLines = [];
-    let currentOpt = null;
-
-    for (const line of lines) {
-      const optMatch = line.match(/^אופציה\s*(\d+)\s*[–—\-:]\s*(.*)/);
-      if (optMatch) {
-        let title = optMatch[2].trim().replace(/^אופציה\s*\d+\s*[–—\-:]\s*/, '').trim();
-        const titleSentences = title.split(/(?<=\.)\s+/).filter(s => s.trim());
-        const mainTitle = titleSentences[0] || title;
-        const extraDetails = titleSentences.slice(1);
-        currentOpt = { label: `אופציה ${optMatch[1]}`, title: mainTitle, details: [...extraDetails] };
-        sdOptions.push(currentOpt);
-      } else if (currentOpt) {
-        const cleaned = line.replace(/^[•\-]\s*/, '');
-        const sentences = cleaned.split(/(?<=\.)\s+/).filter(s => s.trim());
-        if (sentences.length > 1) {
-          sentences.forEach(s => currentOpt.details.push(s.trim()));
-        } else {
-          currentOpt.details.push(cleaned);
-        }
-      } else {
-        plainLines.push(line);
-      }
-    }
+    // Shared with the Word document generator
+    const { options: sdOptions, plainLines } = parseServiceDetails(serviceDetails);
 
     // Plain lines
     for (const line of plainLines) {
-      if (sdOptions.length > 0 && /אופציו?ת.*לבחירה|יש לבחור/i.test(line)) continue;
+      if (sdOptions.length > 0 && isOptionMetaLine(line)) continue;
       if (line.startsWith('•') || line.startsWith('-')) {
         parts.push(`<ul class="doc-dash-list"><li>${esc(line.replace(/^[•\-]\s*/, ''))}</li></ul>`);
       } else {

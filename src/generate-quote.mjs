@@ -22,6 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { IS_PKG, resolveData } from "./app-paths.mjs";
 import { processDocData } from "./shared/doc-skills/index.mjs";
+import { parseServiceDetails, stripBullet, isOptionMetaLine } from "./shared/doc-skills/service-options.mjs";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -161,10 +162,6 @@ function getDirectionHelpers(language = 'he') {
   return { isRTL, dirRun, dirParagraph };
 }
 
-/** Strip any leading bullet/dash characters from text */
-function stripBullet(text) {
-  return text.replace(/^[\u2022\u2023\u2043\u25E6•·‣\-–—]\s*/, '').trim();
-}
 
 function ltrRun(text, opts = {}) {
   return new TextRun({
@@ -713,42 +710,12 @@ export async function generateDocument(data) {
   // Service details section
   if (serviceDetails) {
     bodyChildren.push(sectionHeader("פירוט השירות"));
-    const lines = serviceDetails.split("\n").filter(l => l.trim());
-
-    // Parse lines into options and plain text
-    const options = [];
-    const plainLines = [];
-    let currentOpt = null;
-
-    for (const line of lines) {
-      const optMatch = line.match(/^אופציה\s*(\d+)\s*[–—\-:]\s*(.*)/);
-      if (optMatch) {
-        // Strip repeated "אופציה X – " from the title if present
-        let title = optMatch[2].trim();
-        title = title.replace(/^אופציה\s*\d+\s*[–—\-:]\s*/, '').trim();
-        // If title contains multiple sentences, first is title, rest are details
-        const titleSentences = title.split(/(?<=\.)\s+/).filter(s => s.trim());
-        const mainTitle = titleSentences[0] || title;
-        const extraDetails = titleSentences.slice(1);
-        currentOpt = { label: `אופציה ${optMatch[1]}`, title: mainTitle, details: [...extraDetails] };
-        options.push(currentOpt);
-      } else if (currentOpt) {
-        // Split long lines by sentence into separate detail bullets
-        const cleaned = line.replace(/^[•\-]\s*/, '');
-        const sentences = cleaned.split(/(?<=\.)\s+/).filter(s => s.trim());
-        if (sentences.length > 1) {
-          sentences.forEach(s => currentOpt.details.push(s.trim()));
-        } else {
-          currentOpt.details.push(cleaned);
-        }
-      } else {
-        plainLines.push(line);
-      }
-    }
+    // Parse lines into options and plain text (shared with the HTML preview)
+    const { options, plainLines } = parseServiceDetails(serviceDetails);
 
     // Render plain lines first (skip meta-sentences about options when options table follows)
     for (const line of plainLines) {
-      if (options.length > 0 && /אופציו?ת.*לבחירה|יש לבחור/i.test(line)) continue;
+      if (options.length > 0 && isOptionMetaLine(line)) continue;
       if (line.startsWith("•") || line.startsWith("-")) {
         bodyChildren.push(dashParagraph(line.replace(/^[•\-]\s*/, "")));
       } else {
