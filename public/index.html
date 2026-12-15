@@ -9934,8 +9934,9 @@
       }
     }
 
+    // Returns false when nothing was saved, so a save button never says "saved" for a blocked or failed save.
     async function saveProjectForm(stateOverride) {
-      if (!currentProjectId || window._formLoadedFor !== currentProjectId) return;
+      if (!currentProjectId || window._formLoadedFor !== currentProjectId) return false;
       try {
         const state = stateOverride || getFormState();
         const docType = state.docType || window._activeDocType || 'quote';
@@ -9944,8 +9945,10 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ formState: state, docType }),
         });
+        return true;
       } catch (err) {
         console.error('Failed to save form:', err);
+        return false;
       }
     }
 
@@ -9953,6 +9956,7 @@
       if (!currentProjectId) return;
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(async () => {
+        if (window._formLoadedFor !== currentProjectId) return;
         showAutosave('שומר...');
         await saveProjectForm();
       }, 2000);
@@ -9965,7 +9969,7 @@
       const label = saveFormBtn.querySelector('.save-btn-label');
       saveFormBtn.disabled = true;
       try {
-        await saveProjectForm();
+        if (await saveProjectForm() === false) throw new Error('form not saved');
         saveFormBtn.classList.add('saved');
         label.textContent = 'נשמר!';
         setTimeout(() => {

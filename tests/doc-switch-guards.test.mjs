@@ -47,3 +47,13 @@ describe('TASK-046: switching documents never carries one document into another'
     assert.match(slice('async function saveProjectForm(', 'try {'), /_formLoadedFor !== currentProjectId/);
   });
 });
+
+describe('TASK-046: a blocked save never reports success', () => {
+  it('saveProjectForm reports a blocked or failed save, and the save button shows the error for it', () => {
+    const save = slice('async function saveProjectForm(', 'function scheduleFormAutosave');
+    assert.match(save, /_formLoadedFor !== currentProjectId\) return false/);
+    assert.match(save, /return false;\n\s*\}\n\s*\}/);
+    const button = slice("saveFormBtn.addEventListener('click'", "classList.add('saved')");
+    assert.match(button, /await saveProjectForm\(\) === false\) throw/);
+  });
+});
