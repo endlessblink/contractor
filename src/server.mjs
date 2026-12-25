@@ -70,17 +70,19 @@ mkdirSync(join(DATA_DIR, 'knowledge', 'pending-extractions'), { recursive: true 
 mkdirSync(join(DATA_DIR, 'references'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'projects'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'skills'), { recursive: true });
-// New data-based paths with fallback to old locations (dev mode only)
-// When running as pkg, always use DATA_DIR paths — snapshot is read-only
-const REFERENCES_DIR = IS_PKG
+// New data-based paths with fallback to old locations (default dev setup only).
+// A packaged app (read-only snapshot) and an explicit CONTRACTOR_DATA_DIR always use
+// DATA_DIR, so an isolated run never reads or writes the repository's own folders.
+const USE_DATA_DIR_ONLY = IS_PKG || Boolean(process.env.CONTRACTOR_DATA_DIR);
+const REFERENCES_DIR = USE_DATA_DIR_ONLY
   ? join(DATA_DIR, 'references')
   : (readdirSync(join(DATA_DIR, 'references')).length > 0
     ? join(DATA_DIR, 'references') : join(PROJECT_DIR, 'document refrences - quotes'));
-const PROJECTS_DIR = IS_PKG || process.env.CONTRACTOR_DATA_DIR
+const PROJECTS_DIR = USE_DATA_DIR_ONLY
   ? join(DATA_DIR, 'projects')
   : (readdirSync(join(DATA_DIR, 'projects')).length > 0
     ? join(DATA_DIR, 'projects') : join(PROJECT_DIR, 'projects'));
-const KNOWLEDGE_DIR = IS_PKG
+const KNOWLEDGE_DIR = USE_DATA_DIR_ONLY
   ? join(DATA_DIR, 'knowledge')
   : (existsSync(join(DATA_DIR, 'knowledge', 'clauses-db.json'))
     ? join(DATA_DIR, 'knowledge') : join(PROJECT_DIR, 'knowledge'));
