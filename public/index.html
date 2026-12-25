@@ -8886,6 +8886,8 @@
         });
         const data = await res.json();
         if (!res.ok || !data.enhanced) throw new Error(data.error || 'נכשל');
+        // Another document may be open by now; the result belongs to the old text.
+        if (textarea.value.trim() !== text) return;
 
         preview.innerHTML = '';
         const textDiv = document.createElement('div');
@@ -8898,6 +8900,11 @@
         const cancelBtn = document.createElement('button');
         cancelBtn.type = 'button'; cancelBtn.className = 'enhance-cancel'; cancelBtn.textContent = 'בטל';
         applyBtn.addEventListener('click', () => {
+          if (textarea.value.trim() !== text) {
+            textDiv.textContent = 'הטקסט השתנה בינתיים. לחץ שוב על ✨ הרחב.';
+            applyBtn.remove();
+            return;
+          }
           textarea.value = data.enhanced;
           textarea.dispatchEvent(new Event('input', { bubbles: true }));
           textarea.dispatchEvent(new Event('change', { bubbles: true }));
