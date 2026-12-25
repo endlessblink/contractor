@@ -9,6 +9,8 @@ test('Settings → Profile save shows confirmation and persists', async ({ page,
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
+  // A fresh install would open onboarding over the settings window
+  await page.route('/api/setup-status', route => route.fulfill({ json: { setupComplete: true, hasProfile: true, version: '0.0.0' } }));
   await page.goto(BASE);
   await page.evaluate(() => window.openSettings());
   await page.waitForSelector('#settingsOverlay', { state: 'visible' });
