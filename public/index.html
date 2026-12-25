@@ -5157,6 +5157,15 @@
     .docs-modal-body .file-card .file-meta { color: #657181; }
     .docs-modal-body .empty-state { padding: 20px; }
 
+    /* The workspace stays light in dark mode; keep the dark button reset out */
+    #view-cv {
+      --btn-accent-bg: rgba(255,255,253,0.92);
+      --btn-accent-color: #17202b;
+      --btn-accent-border: 1px solid rgba(51,61,70,0.16);
+      --btn-accent-hover-bg: rgba(247,248,245,0.96);
+    }
+    #view-cv .cv-action-btn.primary { color: #f8fbf8 !important; background: #123f37 !important; }
+    #view-cv .cv-version-card.active { background: #eaf4ef !important; border-color: rgba(18,63,55,0.30) !important; }
     .cv-workspace {
       display: grid;
       grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
