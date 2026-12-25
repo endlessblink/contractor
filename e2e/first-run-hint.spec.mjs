@@ -2,12 +2,10 @@ import { test, expect } from '@playwright/test';
 
 // A new user finishes the setup window, then a hint points at the documents button
 async function finishSetup(page) {
-  await page.route('**/api/user-profile', async (route) => {
-    if (route.request().method() !== 'GET') return route.fulfill({ json: { success: true } });
-    const response = await route.fetch();
-    return route.fulfill({ json: { ...(await response.json()), setupComplete: false } });
-  });
   await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  // Opened directly, because other specs may already have saved a profile on this server
+  await page.evaluate(() => window.showOnboarding());
   await expect(page.locator('#onboardingOverlay')).toBeVisible();
   await page.evaluate(() => window.obFinish());
   await expect(page.locator('.hint-bubble')).toBeVisible();
