@@ -6,7 +6,7 @@
     "setup": "bash setup.sh",
     "start": "node src/server.mjs",
     "generate": "node src/generate-quote.mjs",
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.mjs",
     "test:smoke": "node e2e/smoke-test-binary.mjs",
     "test:skills": "node --test e2e/skills-pipeline.test.mjs",
     "build:doc-skills": "npx esbuild src/shared/doc-skills/index.mjs --bundle --format=iife --global-name=DocSkillsPipeline --outfile=public/js/doc-skills-pipeline.js",
@@ -18,7 +18,7 @@
     "build:linux": "node build.mjs --target linux",
     "demo": "node e2e/record-demo.mjs",
     "test:api": "node --test e2e/api-integration.test.mjs",
-    "test:ci": "npm run test:skills && npm run test:api",
+    "test:ci": "npm test && npm run test:skills && npm run test:api",
     "mcp:setup": "node scripts/install-mcp-config.mjs",
     "mcp:setup:dry-run": "node scripts/install-mcp-config.mjs --dry-run"
   },

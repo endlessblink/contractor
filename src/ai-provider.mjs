@@ -1,9 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
-import { USER_DATA_DIR, IS_PKG, APP_DIR } from './app-paths.mjs';
-
-const DATA_DIR = IS_PKG ? USER_DATA_DIR : join(APP_DIR, 'data');
+import { USER_DATA_DIR } from './app-paths.mjs';
 
 /**
  * Get the current AI provider configuration.
@@ -13,7 +11,7 @@ export function getProviderConfig() {
   // 1. Try user-profile.json
   let profile = {};
   try {
-    profile = JSON.parse(readFileSync(join(DATA_DIR, 'user-profile.json'), 'utf-8'));
+    profile = JSON.parse(readFileSync(join(USER_DATA_DIR, 'user-profile.json'), 'utf-8'));
   } catch { /* no profile yet */ }
 
   const provider = profile.aiProvider || 'anthropic';
