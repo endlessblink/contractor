@@ -1,8 +1,10 @@
-import { after, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { startTestServer } from './helpers/test-server.mjs';
 
-const BASE_URL = 'http://localhost:6831';
-const folder = `בדיקת-תיקייה-${Date.now()}`;
+let server;
+let BASE_URL;
+const folder = `תיקייה-לבדיקה`;
 const longName = `${'מסמך ארוך מאוד '.repeat(9)}.pdf`;
 
 function upload(endpoint, relativePath, content = 'pdf') {
@@ -16,9 +18,8 @@ const listUploads = async () => (await (await fetch(`${BASE_URL}/api/documents`)
 const remove = (name) => fetch(`${BASE_URL}/api/documents/uploads?${new URLSearchParams({ filename: name })}`, { method: 'DELETE' });
 
 describe('Uploads from a folder', () => {
-  after(async () => {
-    for (const name of await listUploads()) if (name.startsWith(folder)) await remove(name);
-  });
+  before(async () => { server = await startTestServer(); BASE_URL = server.baseUrl; });
+  after(() => server?.stop());
 
   it('keeps the folder and a long Hebrew name, and the file can be downloaded', async () => {
     const res = await upload('/api/upload', `${folder}/${longName}`, 'תוכן');
