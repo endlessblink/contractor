@@ -13323,7 +13323,7 @@
     function submitModal(modalId, method, url, body, onSaved) {
       fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(function(res) {
-          if (res.ok) { closeModal(modalId); return res.json().then(onSaved); }
+          if (res.ok) { return res.json().then(function(saved) { closeModal(modalId); onSaved(saved); }); }
           showError(res.status === 409 ? 'כבר קיים לקוח בשם הזה' : 'השמירה נכשלה. נסו שוב.');
         })
         .catch(function() { showError('השמירה נכשלה. ודאו שהאפליקציה פועלת.'); });
