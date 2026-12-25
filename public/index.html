@@ -5769,7 +5769,7 @@
                   <div class="total-value highlight" id="grandTotal">₪ 0.00</div>
                 </div>
                 <div class="total-item">
-                  <div class="total-label">מע"מ (17%)</div>
+                  <div class="total-label">מע"מ (<span id="vatPercent"></span>)</div>
                   <div class="total-value" id="vatTotal">₪ 0.00</div>
                 </div>
                 <div class="total-item">
@@ -7355,6 +7355,11 @@
        TAB 2: CREATE DOCUMENT
     ══════════════════════════════════════ */
 
+    // Israeli VAT, 18% since 1 January 2025. The only place the rate is written.
+    const VAT_RATE = 0.18;
+    const vatPercentText = `${+(VAT_RATE * 100).toFixed(2)}%`;
+    document.getElementById('vatPercent').textContent = vatPercentText;
+
     // ── Pricing rows ──
     let pricingRows = [];
     const pricingBody  = document.getElementById('pricingBody');
@@ -7462,7 +7467,7 @@
 
     function updateTotals() {
       const total   = getGrandTotal();
-      const vat     = total * 0.17;
+      const vat     = total * VAT_RATE;
       const withVat = total + vat;
 
       // Check if options are in use
@@ -7483,7 +7488,7 @@
 
         optionSubtotalsEl.innerHTML = Object.entries(grouped).map(([opt, subtotal]) => {
           const optTotal = subtotal + shared;
-          const optVat = optTotal * 0.17;
+          const optVat = optTotal * VAT_RATE;
           const optWithVat = optTotal + optVat;
           return `<div style="margin-bottom:12px;">
             <div class="total-item">
@@ -7491,7 +7496,7 @@
               <div class="total-value highlight">${formatCurrency(optTotal)}</div>
             </div>
             <div class="total-item" style="opacity:0.7;">
-              <div class="total-label" style="font-size:0.8rem;">מע"מ (17%)</div>
+              <div class="total-label" style="font-size:0.8rem;">מע"מ (${vatPercentText})</div>
               <div class="total-value" style="font-size:0.85rem;">${formatCurrency(optVat)}</div>
             </div>
             <div class="total-item" style="opacity:0.7;">
