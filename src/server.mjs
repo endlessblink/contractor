@@ -31,7 +31,6 @@ import { homedir } from 'os';
 import multer from 'multer';
 import { generateDocument } from './generate-quote.mjs';
 import mammoth from 'mammoth';
-import { decodeMultipartFilename, displayRelativePath, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
@@ -40,6 +39,7 @@ import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInsta
 import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, loadRuntimeSkills, saveRuntimeSkill, USER_SKILLS_DIR } from './runtime-skills.mjs';
 import { createContractorServices } from './contractor-services.mjs';
 import { runContractorMcpServer } from './mcp-server.mjs';
+import { decodeMultipartFilename, displayRelativePath, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
 
 const require = createRequire(import.meta.url);
 let pdfParser = null;
