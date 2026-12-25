@@ -12562,7 +12562,7 @@
     // ══════════════════════════════════════
     // CV WORKSPACE
     // ══════════════════════════════════════
-    var cvState = { initialized: false, versions: [], activeId: null, active: null, pendingFiles: [] };
+    var cvState = { initialized: false, versions: [], activeId: null, active: null, pendingFiles: [], dirty: false };
     var cvMissingLabels = {
       fullName: '\u05E9\u05DD \u05DE\u05DC\u05D0',
       headline: '\u05DB\u05D5\u05EA\u05E8\u05EA \u05DE\u05E7\u05E6\u05D5\u05E2\u05D9\u05EA',
@@ -12581,6 +12581,8 @@
       var fileInput = document.getElementById('cvIntakeFiles');
       var intakeBtn = document.getElementById('cvRunIntakeBtn');
       var addLinkBtn = document.getElementById('cvAddLinkBtn');
+      var shell = document.getElementById('cvEditorShell');
+      if (shell) shell.addEventListener('input', function(e) { if (e.target.id !== 'cvIntakeText') cvState.dirty = true; });
       if (newBtn) newBtn.addEventListener('click', createCvVersion);
       if (emptyBtn) emptyBtn.addEventListener('click', createCvVersion);
       if (saveBtn) saveBtn.addEventListener('click', saveActiveCvVersion);
@@ -12600,6 +12602,7 @@
 
     async function renderCvWorkspace() {
       initCvWorkspace();
+      if (!(await saveCvIfDirty())) return;
       await loadCvVersions();
     }
 
@@ -12658,11 +12661,18 @@
         return '<button class="cv-version-card' + active + '" data-cv-id="' + escHtml(v.id) + '" type="button"><strong>' + escHtml(v.name || 'קורות חיים') + '</strong><span>' + escHtml(v.headline || missing) + '</span></button>';
       }).join('');
       list.querySelectorAll('[data-cv-id]').forEach(function(btn) {
-        btn.addEventListener('click', function() { loadCvVersion(btn.dataset.cvId); });
+        btn.addEventListener('click', async function() { if (await saveCvIfDirty()) loadCvVersion(btn.dataset.cvId); });
       });
     }
 
+    // The editor is refilled from the server on every switch, so unsaved typing
+    // has to be stored first. Returns false when that failed.
+    async function saveCvIfDirty() {
+      return cvState.dirty ? saveActiveCvVersion() : true;
+    }
+
     async function createCvVersion() {
+      if (!(await saveCvIfDirty())) return;
       try {
         var version = await fetchCvJson('/api/cv-versions', {
           method: 'POST',
@@ -12696,10 +12706,12 @@
       if (!rows) return;
       var row = document.createElement('div');
       row.className = 'cv-link-row';
-      row.innerHTML = '<input data-part="label" type="text" placeholder="LinkedIn / GitHub / תיק עבודות" value="' + escHtml(label || '') + '">' +
-        '<input data-part="url" type="text" dir="ltr" placeholder="https://..." value="' + escHtml(url || '') + '">' +
+      row.innerHTML = '<input data-part="label" type="text" placeholder="LinkedIn / GitHub / תיק עבודות">' +
+        '<input data-part="url" type="text" dir="ltr" placeholder="https://...">' +
         '<button class="cv-action-btn small" type="button">הסר</button>';
-      row.querySelector('button').addEventListener('click', function() { row.remove(); updateCvBaselineUi(); });
+      row.querySelector('[data-part="label"]').value = label || '';
+      row.querySelector('[data-part="url"]').value = url || '';
+      row.querySelector('button').addEventListener('click', function() { row.remove(); cvState.dirty = true; updateCvBaselineUi(); });
       row.querySelectorAll('input').forEach(function(input) { input.addEventListener('input', updateCvBaselineUi); });
       rows.appendChild(row);
     }
@@ -12727,6 +12739,7 @@
       if (skills) skills.value = formatCvSkills(cv.skills);
       var languages = document.getElementById('cvLanguagesText');
       if (languages) languages.value = Array.isArray(cv.languages) ? cv.languages.join('\n') : '';
+      cvState.dirty = false;
       updateCvBaselineUi();
     }
 
@@ -12827,6 +12840,7 @@
       cvState.pendingFiles.forEach(function(file) { form.append('files', file); });
       if (!text.trim() && cvState.pendingFiles.length === 0) return alert('צריך להדביק טקסט או לצרף קובץ / צילום מסך');
       var btn = document.getElementById('cvRunIntakeBtn');
+      if (!(await saveCvIfDirty())) return;
       if (btn) { btn.disabled = true; btn.textContent = 'מנתח...'; }
       try {
         var data = await fetchCvJson('/api/cv-versions/' + encodeURIComponent(cvState.activeId) + '/intake', { method: 'POST', body: form });
