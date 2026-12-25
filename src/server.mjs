@@ -960,10 +960,6 @@ const storage = multer.diskStorage({
 });
 
 const upload = multer({ storage });
-const cvUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 12 * 1024 * 1024, files: 8 },
-});
 
 // Dynamic multer for project-aware uploads
 const dynamicUpload = multer({
@@ -1964,6 +1960,11 @@ app.put('/api/projects/:id/form', handleSaveForm);
 app.post('/api/projects/:id/form', handleSaveForm);
 
 // ─── CV version endpoints ────────────────────────────────────────────────────
+
+const cvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024, files: 8 },
+});
 
 async function extractCvFileText(file) {
   const ext = (file.originalname || file.filename || '').split('.').pop().toLowerCase();
