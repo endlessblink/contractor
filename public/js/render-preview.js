@@ -363,7 +363,7 @@ var DocPreview = (() => {
       const docTypeKey = documentType === "quote" ? "quote" : documentType === "contract" ? "contract" : documentType === "cv" ? "cv" : "workOrder";
       return clausesDb.clauses[categoryKey].clauses.filter((c) => {
         if (!c.appliesTo.includes(docTypeKey)) return false;
-        if (selectedClauses && Array.isArray(selectedClauses) && selectedClauses.length > 0) {
+        if (Array.isArray(selectedClauses)) {
           return selectedClauses.includes(c.id);
         }
         if (relevantClauseIds) {
