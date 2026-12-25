@@ -371,6 +371,20 @@ function slugify(name) {
   return slug || `project-${Date.now()}`;
 }
 
+// A project's id is also its folder name, so a second project with the same name
+// needs an id of its own; otherwise it would overwrite the first one.
+function uniqueProjectId(name) {
+  const base = slugify(name);
+  const taken = new Set(readIndex().projects.map(p => p.id));
+  let id = base;
+  for (let n = 2; taken.has(id) || existsSync(join(PROJECTS_DIR, id)); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function projectExists(id) {
+  return existsSync(join(PROJECTS_DIR, id, 'project.json'));
+}
+
 function readIndex() {
   try {
     const raw = readFileSync(join(PROJECTS_DIR, '_index.json'), 'utf-8');
@@ -1468,7 +1482,7 @@ app.get('/api/clients', (_req, res) => {
 
 app.post('/api/clients', (req, res) => {
   try {
-    const { name, company, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
+    const { name, company, companyId, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'Client name is required' });
     }
@@ -1486,6 +1500,7 @@ app.post('/api/clients', (req, res) => {
       id,
       name: name.trim(),
       company: company || '',
+      companyId: companyId || '',
       contactName: contactName || '',
       email: email || '',
       phone: phone || '',
@@ -1559,13 +1574,14 @@ app.put('/api/clients/:id', (req, res) => {
       return res.status(404).json({ error: 'Client not found' });
     }
 
-    const { name, company, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
+    const { name, company, companyId, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
     const existing = data.clients[idx];
 
     data.clients[idx] = {
       ...existing,
       name: name !== undefined ? name.trim() : existing.name,
       company: company !== undefined ? company : existing.company,
+      companyId: companyId !== undefined ? companyId : (existing.companyId || ''),
       contactName: contactName !== undefined ? contactName : existing.contactName,
       email: email !== undefined ? email : existing.email,
       phone: phone !== undefined ? phone : existing.phone,
@@ -1664,7 +1680,7 @@ app.post('/api/projects', (req, res) => {
       return res.status(400).json({ error: 'Project name is required' });
     }
 
-    const id = slugify(name);
+    const id = uniqueProjectId(name);
     const projDir = getProjectPath(id);
     if (!projDir) {
       return res.status(400).json({ error: 'Invalid project name' });
@@ -1732,16 +1748,15 @@ app.put('/api/projects/:id', (req, res) => {
     if (!id || id.includes('..') || id.includes('/') || id.includes('\\')) {
       return res.status(400).json({ error: 'Invalid project ID' });
     }
+    if (!projectExists(id)) return res.status(404).json({ error: 'Project not found' });
     const { name, clientId } = req.body;
 
     const project = readProject(id);
     if (name && typeof name === 'string' && name.trim()) {
       project.name = name.trim();
     }
-    if (clientId !== undefined) {
-      if (clientId) project.clientId = clientId;
-      else delete project.clientId;
-    }
+    if (clientId) project.clientId = clientId;
+    else if (clientId !== undefined) delete project.clientId;
     writeProject(id, project);
 
     const index = readIndex();
@@ -1851,6 +1866,8 @@ function handleSaveChat(req, res) {
     if (!Array.isArray(chatHistory)) {
       return res.status(400).json({ error: 'chatHistory must be an array' });
     }
+    // A late autosave must not bring a deleted project's folder back
+    if (!projectExists(id)) return res.status(404).json({ error: 'Project not found' });
 
     const project = readProject(id);
     project.chatHistory = chatHistory;
@@ -1871,6 +1888,7 @@ function handleSaveForm(req, res) {
     if (!id || id.includes('..') || id.includes('/') || id.includes('\\')) {
       return res.status(400).json({ error: 'Invalid project ID' });
     }
+    if (!projectExists(id)) return res.status(404).json({ error: 'Project not found' });
     const { formState, docType } = req.body;
 
     const project = readProject(id);
