@@ -60,7 +60,6 @@ const UPLOADS_DIR = IS_PKG ? resolveData('uploads') : (process.env.CONTRACTOR_DA
 mkdirSync(join(DATA_DIR, 'knowledge', 'pending-extractions'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'references'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'projects'), { recursive: true });
-mkdirSync(join(DATA_DIR, 'cv'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'skills'), { recursive: true });
 // New data-based paths with fallback to old locations (dev mode only)
 // When running as pkg, always use DATA_DIR paths — snapshot is read-only
@@ -72,7 +71,6 @@ const PROJECTS_DIR = IS_PKG
   ? join(DATA_DIR, 'projects')
   : (readdirSync(join(DATA_DIR, 'projects')).length > 0
     ? join(DATA_DIR, 'projects') : join(PROJECT_DIR, 'projects'));
-const CV_DIR = join(DATA_DIR, 'cv');
 const KNOWLEDGE_DIR = IS_PKG
   ? join(DATA_DIR, 'knowledge')
   : (existsSync(join(DATA_DIR, 'knowledge', 'clauses-db.json'))
@@ -86,7 +84,6 @@ console.log(`Loaded runtime skills: ${runtimeSkills.length} editable Markdown sk
 mkdirSync(OUTPUT_DIR, { recursive: true });
 mkdirSync(UPLOADS_DIR, { recursive: true });
 if (!PROJECTS_DIR.startsWith('/snapshot/')) mkdirSync(PROJECTS_DIR, { recursive: true });
-mkdirSync(CV_DIR, { recursive: true });
 if (!KNOWLEDGE_DIR.startsWith('/snapshot/')) mkdirSync(KNOWLEDGE_DIR, { recursive: true });
 
 // ─── Auto-initialize clause database from sample if missing ──────────────────
@@ -390,6 +387,9 @@ function getProjectPath(id, subfolder) {
 }
 
 // ─── CV version helper functions ──────────────────────────────────────────────
+
+const CV_DIR = join(DATA_DIR, 'cv');
+mkdirSync(CV_DIR, { recursive: true });
 
 function safeCvId(id) {
   return !!id && !id.includes('..') && !id.includes('/') && !id.includes('\\');
