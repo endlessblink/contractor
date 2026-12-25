@@ -2099,10 +2099,11 @@ function buildDocumentData(raw) {
   let installments = [];
   if (raw.paymentTerms) {
     if (raw.paymentTerms.type === 'custom') {
-      installments = (raw.paymentTerms.installments || []).map((pct, i) => ({
-        percentage: pct,
-        description: `תשלום ${i + 1}`,
-      }));
+      // An installment is a percentage, or an object that also has its own description
+      installments = (raw.paymentTerms.installments || []).map((installment, i) => ({
+        percentage: Number(installment?.percentage ?? installment) || 0,
+        description: installment?.description || `תשלום ${i + 1}`,
+      })).filter(installment => installment.percentage > 0);
     } else {
       installments = paymentLabels[raw.paymentTerms.type] || [];
     }
@@ -2126,7 +2127,7 @@ function buildDocumentData(raw) {
       installments,
     },
     timeline: raw.timeline || '',
-    generalNotes: raw.notes || raw.generalNotes || '',
+    generalNotes: [raw.notes || raw.generalNotes || '', raw.paymentNotes || ''].filter(Boolean).join('\n'),
     serviceType: raw.serviceType || '',
     selectedClauses: raw.selectedClauses || null,
     clauseEdits: raw.clauseEdits || {},
