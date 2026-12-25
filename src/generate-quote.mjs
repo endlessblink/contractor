@@ -20,7 +20,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { IS_PKG, resolveData } from "./app-paths.mjs";
+import { IS_PKG, USER_DATA_DIR, resolveData } from "./app-paths.mjs";
 import { processDocData } from "./shared/doc-skills/index.mjs";
 import { parseServiceDetails, stripBullet, isOptionMetaLine } from "./shared/doc-skills/service-options.mjs";
 import { resolveClauses, getCategoryTexts } from "./shared/clause-resolver.mjs";
@@ -401,12 +401,9 @@ async function generateCvDocument(data) {
 export async function generateDocument(data) {
   // Resolve the clauses database BEFORE the doc-skills pipeline so skills
   // (e.g. dedupe-notes) can reconcile notes against the resolved clauses.
-  // CRITICAL: this MUST be the same DB the server/UI use to build the clause
-  // selector and the selectedClauses whitelist — otherwise clause IDs won't
-  // match and every selected clause gets filtered out. Prefer a DB the caller
-  // passed in (server passes its loaded clausesDb), then the active user-data
-  // DB (resolveData), and only then the bundled copy as a last resort.
-  let clausesDb = data._clausesDb || null;
+  // The server passes the database behind the form's clause list; any other
+  // one has different clause IDs, and the selected clauses would be dropped.
+  let clausesDb = data.clausesDb || null;
   if (!clausesDb) {
     const candidates = [
       path.join(PROJECT_DIR, 'knowledge', 'clauses-db.json'),
@@ -454,7 +451,7 @@ export async function generateDocument(data) {
   const getClauseTexts = (categoryKey) => getCategoryTexts(resolvedClauses, categoryKey);
 
   const logoPath = userProfile.logoPath
-    ? (path.isAbsolute(userProfile.logoPath) ? userProfile.logoPath : path.join(PROJECT_DIR, 'data', userProfile.logoPath))
+    ? (path.isAbsolute(userProfile.logoPath) ? userProfile.logoPath : path.join(USER_DATA_DIR, userProfile.logoPath))
     : DEFAULT_LOGO_PATH;
   let logoBuffer;
   try {

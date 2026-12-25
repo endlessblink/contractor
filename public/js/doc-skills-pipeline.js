@@ -300,7 +300,7 @@ var DocSkillsPipeline = (() => {
         relevantClauseIds = new Set(template.relevantClauses);
       }
     }
-    const hasSelection = Array.isArray(selectedClauses) && selectedClauses.length > 0;
+    const hasSelection = Array.isArray(selectedClauses);
     for (const categoryKey of Object.keys(clausesDb.clauses)) {
       const category = clausesDb.clauses[categoryKey];
       if (!category || !Array.isArray(category.clauses)) continue;

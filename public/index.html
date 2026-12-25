@@ -8742,7 +8742,8 @@
         notes:              (formData.get('notes') || '').trim(),
         documentDate:       formData.get('documentDate') || '',
         serviceType:        document.getElementById('templateSelect')?.value || '',
-        selectedClauses:    getSelectedClauseIds(),
+        // null = the clause list isn't on screen, so the server picks the defaults
+        selectedClauses:    clausesCategoriesContainer.querySelector('.clause-item') ? getSelectedClauseIds() : null,
         clauseEdits:        getClauseEdits(),
         disabledSections:   Array.from(document.querySelectorAll('[data-section-toggle]:not(:checked)')).map(el => el.dataset.sectionToggle),
       };

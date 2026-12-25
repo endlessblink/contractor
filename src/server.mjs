@@ -62,17 +62,19 @@ mkdirSync(join(DATA_DIR, 'knowledge', 'pending-extractions'), { recursive: true 
 mkdirSync(join(DATA_DIR, 'references'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'projects'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'skills'), { recursive: true });
-// New data-based paths with fallback to old locations (dev mode only)
-// When running as pkg, always use DATA_DIR paths — snapshot is read-only
-const REFERENCES_DIR = IS_PKG
+// New data-based paths with fallback to old locations (default dev setup only).
+// A packaged app (read-only snapshot) and an explicit CONTRACTOR_DATA_DIR always use
+// DATA_DIR, so an isolated run never reads or writes the repository's own folders.
+const USE_DATA_DIR_ONLY = IS_PKG || Boolean(process.env.CONTRACTOR_DATA_DIR);
+const REFERENCES_DIR = USE_DATA_DIR_ONLY
   ? join(DATA_DIR, 'references')
   : (readdirSync(join(DATA_DIR, 'references')).length > 0
     ? join(DATA_DIR, 'references') : join(PROJECT_DIR, 'document refrences - quotes'));
-const PROJECTS_DIR = IS_PKG
+const PROJECTS_DIR = USE_DATA_DIR_ONLY
   ? join(DATA_DIR, 'projects')
   : (readdirSync(join(DATA_DIR, 'projects')).length > 0
     ? join(DATA_DIR, 'projects') : join(PROJECT_DIR, 'projects'));
-const KNOWLEDGE_DIR = IS_PKG
+const KNOWLEDGE_DIR = USE_DATA_DIR_ONLY
   ? join(DATA_DIR, 'knowledge')
   : (existsSync(join(DATA_DIR, 'knowledge', 'clauses-db.json'))
     ? join(DATA_DIR, 'knowledge') : join(PROJECT_DIR, 'knowledge'));
@@ -2160,9 +2162,6 @@ app.post('/api/generate-document', async (req, res) => {
       data.generalNotes = '';
     }
 
-    // Pass the server's loaded clauses DB so the generator filters the SAME
-    // clauses the UI showed (matching IDs) — otherwise selectedClauses can't match.
-    const buffer = await generateDocument({ ...data, userProfile, _clausesDb: clausesDb });
 
     // Build a descriptive Hebrew filename
     const typeNames = { quote: 'הצעת מחיר', contract: 'חוזה', workOrder: 'הזמנת עבודה', cv: 'קורות חיים' };
@@ -2177,6 +2176,8 @@ app.post('/api/generate-document', async (req, res) => {
     // Format date as DD.MM.YY
     const docDate = raw.documentDate ? new Date(raw.documentDate + 'T00:00:00') : new Date();
     const dateStr = `${docDate.getDate()}.${docDate.getMonth() + 1}.${String(docDate.getFullYear()).slice(-2)}`;
+
+    const buffer = await generateDocument({ ...data, date: dateStr, userProfile, clausesDb });
 
     // Determine save path first (needed for sequence number)
     let savePath = OUTPUT_DIR;
@@ -2198,14 +2199,16 @@ app.post('/api/generate-document', async (req, res) => {
     if (shortDesc) parts.push(shortDesc);
     if (clientName) parts.push(`עבור ${clientName}`);
     parts.push(dateStr);
-    parts.push(String(seq));
 
     // Clean filename: allow Hebrew, digits, spaces, hyphens, dots
-    const filename = parts.join(' - ')
+    const buildFilename = (n) => [...parts, String(n)].join(' - ')
       .replace(/[^\w\u0590-\u05ff\s.\-]/g, '')
       .replace(/\s+/g, ' ')
       .trim() + '.docx';
 
+    // After a deletion the count can point at a number that is in use; never overwrite that file
+    while (existsSync(join(savePath, buildFilename(seq)))) seq++;
+    const filename = buildFilename(seq);
     const outputPath = join(savePath, filename);
 
     // Save to output directory
@@ -2525,7 +2528,8 @@ app.get('/api/download/:folder/:filename', (req, res) => {
     }
 
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
-    res.sendFile(filePath);
+    // The packaged app keeps its data in ~/.contractor, which sendFile hides by default as a dotfile
+    res.sendFile(filePath, { dotfiles: 'allow' });
   } catch (err) {
     console.error('Error serving file:', err);
     res.status(500).json({ error: err.message });

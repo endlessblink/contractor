@@ -108,7 +108,7 @@ export function validateForm(formContext = {}, clausesDb = null) {
   const documentType = formContext.documentType || formContext.docType || 'quote';
   const docTypeKey = resolveDocTypeKey(documentType);
   const selectedClauses = formContext.selectedClauses || null;
-  const hasSelection = Array.isArray(selectedClauses) && selectedClauses.length > 0;
+  const hasSelection = Array.isArray(selectedClauses);
 
   const clientName = (formContext.clientName || '').trim();
   const pricingItems = formContext.pricingItems || formContext.pricing || [];

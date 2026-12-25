@@ -36,6 +36,11 @@ describe('clause-resolver', () => {
     assert.ok(!quoteIds.includes('governing-law'), 'contract-only clause must not appear on a quote');
   });
 
+  it('treats an empty selection as final — every clause was unticked', () => {
+    const resolved = resolveClauses(clausesDb, { documentType: 'quote', selectedClauses: [] });
+    assert.deepEqual(Object.values(resolved).flat(), []);
+  });
+
   it('treats selectedClauses as an exclusive whitelist — required clauses are NOT force-included', () => {
     // This locks in the design: missing required clauses are surfaced by
     // validateForm() as warnings, not silently re-added by the resolver.
