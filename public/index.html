@@ -9093,9 +9093,7 @@
     });
 
     async function uploadFiles(files) {
-      console.log('[UPLOAD-DEBUG] uploadFiles called with', files.length, 'files');
-      console.log('[UPLOAD-DEBUG] Sending to: /api/references/upload');
-      uploadStatus.textContent = `מעלה ${files.length} קבצ${files.length > 1 ? 'ים' : ''}...`;
+      uploadStatus.textContent = files.length === 1 ? 'מעלה קובץ אחד...' : `מעלה ${files.length} קבצים...`;
       uploadStatus.className = 'upload-status';
 
       const formData = new FormData();
@@ -9103,7 +9101,6 @@
         const relativePath = f.webkitRelativePath || f.name;
         formData.append('files', f, relativePath);
         formData.append('relativePaths', relativePath);
-        console.log('[UPLOAD-DEBUG] File:', relativePath, f.size, 'bytes');
       });
 
       try {
@@ -9112,24 +9109,21 @@
           body: formData,
         });
 
-        console.log('[UPLOAD-DEBUG] Response status:', response.status, response.url);
-
         if (!response.ok) {
           const err = await response.json().catch(() => ({}));
           throw new Error(err.error || `Error ${response.status}`);
         }
 
         const result = await response.json();
-        console.log('[UPLOAD-DEBUG] Result:', JSON.stringify(result));
         const count  = result.uploaded || files.length;
-        uploadStatus.textContent = `${count} קבצ${count > 1 ? 'ים' : ''} הועל${count > 1 ? 'ו' : ''} בהצלחה!`;
+        uploadStatus.textContent = count === 1 ? 'קובץ אחד הועלה בהצלחה!' : `${count} קבצים הועלו בהצלחה!`;
         uploadStatus.className = 'upload-status success';
         fileInput.value = '';
         if (folderInput) folderInput.value = '';
         loadDocuments();
 
       } catch (err) {
-        console.error('[UPLOAD-DEBUG] Upload error:', err);
+        console.error('Upload error:', err);
         uploadStatus.textContent = 'שגיאה בהעלאה: ' + (err.message || 'נסה שוב');
         uploadStatus.className = 'upload-status error';
       }
@@ -10706,7 +10700,7 @@
     // Override uploadFiles to include projectId
     const _origUploadFiles = uploadFiles;
     window.uploadFilesProjectAware = async function(files) {
-      uploadStatus.textContent = `מעלה ${files.length} קבצ${files.length > 1 ? 'ים' : ''}...`;
+      uploadStatus.textContent = files.length === 1 ? 'מעלה קובץ אחד...' : `מעלה ${files.length} קבצים...`;
       uploadStatus.className = 'upload-status';
 
       const formData = new FormData();
@@ -10731,7 +10725,7 @@
 
         const result = await response.json();
         const count = result.uploaded || files.length;
-        uploadStatus.textContent = `${count} קבצ${count > 1 ? 'ים' : ''} הועל${count > 1 ? 'ו' : ''} בהצלחה!`;
+        uploadStatus.textContent = count === 1 ? 'קובץ אחד הועלה בהצלחה!' : `${count} קבצים הועלו בהצלחה!`;
         uploadStatus.className = 'upload-status success';
         fileInput.value = '';
         if (folderInput) folderInput.value = '';
@@ -10965,7 +10959,6 @@
     }
 
     async function uploadRefFiles(fileList) {
-      console.log('[KB-UPLOAD-DEBUG] uploadRefFiles called with', fileList.length, 'files');
       const files = Array.from(fileList);
       // A chosen folder brings everything in it: learn from its documents, but
       // don't turn every README inside it into a draft.
@@ -11005,17 +10998,13 @@
         const relativePath = file.webkitRelativePath || file.name;
         formData.append('files', file, relativePath);
         formData.append('relativePaths', relativePath);
-        console.log('[KB-UPLOAD-DEBUG] File:', relativePath);
       }
       try {
         analyzeKbStatus.textContent = 'מעלה...';
-        console.log('[KB-UPLOAD-DEBUG] Sending to: /api/references/upload');
         const res = await fetch('/api/references/upload', { method: 'POST', body: formData });
-        console.log('[KB-UPLOAD-DEBUG] Response:', res.status, res.url);
         const data = await res.json();
-        console.log('[KB-UPLOAD-DEBUG] Data:', JSON.stringify(data));
         if (data.success) {
-          analyzeKbStatus.textContent = `הועלו ${data.uploaded} קבצים`;
+          analyzeKbStatus.textContent = data.uploaded === 1 ? 'הועלה קובץ אחד' : `הועלו ${data.uploaded} קבצים`;
           refUploadInput.value = '';
           if (refFolderInput) refFolderInput.value = '';
           loadKbReferences();
@@ -11023,7 +11012,7 @@
           analyzeKbStatus.textContent = 'שגיאה: ' + (data.error || '');
         }
       } catch (err) {
-        console.error('[KB-UPLOAD-DEBUG] Error:', err);
+        console.error('Upload error:', err);
         analyzeKbStatus.textContent = 'שגיאה בהעלאה';
       }
     }
