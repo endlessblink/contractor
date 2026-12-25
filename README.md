@@ -26,18 +26,18 @@ Contractor can run as a standalone stdio MCP server without starting the web
 application:
 
 ```bash
-./contractor-linux-x64-v1.8.0.AppImage --mcp
+./contractor-linux-x64-v<version>.AppImage --mcp
 ```
 
 Register the same executable for Codex App, Claude Desktop, and Antigravity 2:
 
 ```bash
 node scripts/install-mcp-config.mjs \
-  --executable=/absolute/path/to/contractor-linux-x64-v1.8.0.AppImage \
+  --executable=/absolute/path/to/contractor-linux-x64-v<version>.AppImage \
   --dry-run
 
 node scripts/install-mcp-config.mjs \
-  --executable=/absolute/path/to/contractor-linux-x64-v1.8.0.AppImage
+  --executable=/absolute/path/to/contractor-linux-x64-v<version>.AppImage
 ```
 
 The installer preserves other MCP servers, creates timestamped backups, and

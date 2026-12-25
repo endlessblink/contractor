@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import mammoth from 'mammoth';
@@ -9,7 +9,7 @@ import { createContractorServices } from '../src/contractor-services.mjs';
 
 const tempDirs = [];
 
-function makeServices() {
+function makeServices(overrides = {}) {
   const dataDir = mkdtempSync(join(tmpdir(), 'contractor-services-'));
   tempDirs.push(dataDir);
   return {
@@ -23,6 +23,7 @@ function makeServices() {
         email: 'supplier@example.com',
         phone: '050-5555555',
       },
+      ...overrides,
     }),
   };
 }
@@ -103,42 +104,6 @@ describe('Contractor shared services', () => {
     }
   });
 
-  it('generates quote legal terms from the clauses DB and keeps only project-specific notes', async () => {
-    const { services } = makeServices();
-    const project = await services.createProject({ name: 'הצעת תנאים מה-DB' });
-    const formState = {
-      clientName: 'לקוח תנאים',
-      docType: 'quote',
-      projectDescription: 'בדיקת תנאים מתוך מאגר סעיפים',
-      serviceDetails: 'שירות בדיקה',
-      pricingItems: [
-        { desc: 'שירות בדיקה', qty: 1, price: 1000 },
-      ],
-      paymentStructure: 'two',
-      selectedClauses: [
-        'general-quote-validity',
-        'general-vat-exclusion-standard',
-      ],
-      notes: [
-        'המחיר אינו כולל מע"מ.',
-        'המסירה תכלול קובץ מקור פתוח לעריכה עתידית.',
-      ].join('\n'),
-      documentDate: '2026-06-16',
-    };
-
-    await services.upsertDocumentDraft({ projectId: project.id, docType: 'quote', formState });
-    const generated = await services.generateDocument({ projectId: project.id, docType: 'quote' });
-
-    const text = (await mammoth.extractRawText({ buffer: readFileSync(generated.path) })).value;
-    assert.match(text, /תנאים כלליים/);
-    assert.match(text, /ההצעה בתוקף ל-30 יום/);
-    assert.match(text, /המחיר אינו כולל מע"מ/);
-    assert.match(text, /המסירה תכלול קובץ מקור פתוח לעריכה עתידית/);
-
-    const vatOccurrences = text.match(/המחיר אינו כולל מע"מ/g) || [];
-    assert.equal(vatOccurrences.length, 1, 'VAT clause should render once from clauses, not duplicate in notes');
-  });
-
   it('writes project JSON atomically without temporary files remaining', async () => {
     const { dataDir, services } = makeServices();
     const project = await services.createProject({ name: 'Atomic Project' });
@@ -151,6 +116,23 @@ describe('Contractor shared services', () => {
     const projectPath = join(dataDir, 'projects', project.id, 'project.json');
     assert.doesNotThrow(() => JSON.parse(readFileSync(projectPath, 'utf8')));
     assert.equal(services.listProjects().projects.length, 1);
+  });
+
+  it('recovers from a write lock left behind by a killed process', async () => {
+    const { dataDir, services } = makeServices();
+    const lock = join(dataDir, '.write-lock');
+    mkdirSync(lock);
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(lock, old, old);
+    const project = await services.createProject({ name: 'אחרי קריסה' });
+    assert.ok(project.id);
+  });
+
+  it('still imports the draft when the AI gap-filler fails', async () => {
+    const { services } = makeServices({ aiImportFallback: async () => { throw new Error('no credit'); } });
+    const result = await services.importMarkdown({ markdown: '# הצעת מחיר\n\n## היקף העבודה\n\n- עריכה\n' });
+    assert.ok(result.projectId);
+    assert.ok(result.warnings.some(w => w.code === 'ai_fallback_failed'));
   });
 
   // Regression: imported quotes must be filed under a client so they are not

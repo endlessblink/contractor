@@ -6,11 +6,14 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { generateDocument as renderDocument } from './generate-quote.mjs';
+
+const STALE_LOCK_MS = 30_000;
 
 const DOCUMENT_TYPE_NAMES = {
   quote: 'הצעת מחיר',
@@ -154,6 +157,14 @@ export function createContractorServices({
         return () => rmSync(writeLockPath, { recursive: true, force: true });
       } catch (error) {
         if (error.code !== 'EEXIST') throw error;
+        // A process killed mid-write leaves its lock behind; writes take
+        // milliseconds, so an old lock is abandoned.
+        try {
+          if (Date.now() - statSync(writeLockPath).mtimeMs > STALE_LOCK_MS) {
+            rmSync(writeLockPath, { recursive: true, force: true });
+            continue;
+          }
+        } catch { continue; /* released meanwhile */ }
         if (Date.now() - start >= timeoutMs) throw new Error('Timed out waiting for Contractor data lock');
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
       }
@@ -345,7 +356,13 @@ export function createContractorServices({
         || (parsed.warnings || []).map(warning => warning.field).filter(Boolean),
     };
     if (useAiFallback && parsed.unresolvedFields?.length && aiImportFallback) {
-      const fallback = await aiImportFallback({ markdown: source, parsed });
+      let fallback;
+      try {
+        fallback = await aiImportFallback({ markdown: source, parsed });
+      } catch (error) {
+        // AI only fills gaps; losing it must not lose the import.
+        fallback = { formState: {}, warnings: [{ code: 'ai_fallback_failed', message: error.message }] };
+      }
       parsed = {
         ...parsed,
         ...fallback,
