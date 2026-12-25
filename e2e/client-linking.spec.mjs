@@ -6,7 +6,7 @@ test('a client created beside an unlinked document is linked to it; a linked one
   const linkedTo = async () => (await (await request.get('/api/projects')).json()).projects.find(p => p.id === project.id).clientId;
   const clientId = async (name) => (await (await request.get('/api/clients')).json()).clients.find(c => c.name === name)?.id;
   const addClient = async (name) => {
-    await page.getByText('+ לקוח חדש').click();
+    await page.click('#navAddClient');
     await page.fill('#modalClientName', name);
     await page.click('#modalClientSubmit');
     await expect.poll(() => clientId(name)).toBeTruthy();
@@ -19,9 +19,8 @@ test('a client created beside an unlinked document is linked to it; a linked one
   await addClient(first);
   await expect.poll(linkedTo).toBe(await clientId(first));
 
-  const refreshed = page.waitForResponse(r => r.url().endsWith('/api/projects'));
   await addClient(second);
-  await refreshed;
+  await page.waitForLoadState('networkidle');
   expect(await linkedTo()).toBe(await clientId(first));
 
   await request.delete(`/api/projects/${project.id}`);
