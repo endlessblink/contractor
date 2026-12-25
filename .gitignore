@@ -30,3 +30,5 @@ document refrences - quotes/
 !knowledge/clauses-db.sample.json
 appimagetool
 .omx/
+test-results/
+playwright-report/
