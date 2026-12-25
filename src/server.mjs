@@ -23,10 +23,10 @@ import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, 
 import { homedir } from 'os';
 import multer from 'multer';
 import { generateDocument } from './generate-quote.mjs';
-import { validateForm } from './shared/form-validation.mjs';
 import mammoth from 'mammoth';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
+import { validateForm } from './shared/form-validation.mjs';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
 import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
