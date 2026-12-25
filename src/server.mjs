@@ -64,7 +64,7 @@ mkdirSync(join(DATA_DIR, 'projects'), { recursive: true });
 mkdirSync(join(DATA_DIR, 'skills'), { recursive: true });
 // New data-based paths with fallback to old locations (dev mode only)
 // When running as pkg, always use DATA_DIR paths — snapshot is read-only
-const REFERENCES_DIR = IS_PKG
+const REFERENCES_DIR = IS_PKG || process.env.CONTRACTOR_DATA_DIR
   ? join(DATA_DIR, 'references')
   : (readdirSync(join(DATA_DIR, 'references')).length > 0
     ? join(DATA_DIR, 'references') : join(PROJECT_DIR, 'document refrences - quotes'));
