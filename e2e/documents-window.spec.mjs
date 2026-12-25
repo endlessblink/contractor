@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page, request }) => {
   await request.put('/api/user-profile', { data: { setupComplete: true } });
+  // Other specs may have left a project open on this server
+  await request.put('/api/projects/active', { data: { projectId: null } });
   await page.goto('/');
 });
 
