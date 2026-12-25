@@ -1,11 +1,18 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
-import { writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs';
-import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { startTestServer } from './helpers/test-server.mjs';
 
-const BASE_URL = 'http://localhost:6831';
-const __dirname = dirname(fileURLToPath(import.meta.url));
+let BASE_URL;
+let DATA_DIR;
+let server;
+
+before(async () => {
+  server = await startTestServer();
+  BASE_URL = server.baseUrl;
+  DATA_DIR = server.dataDir;
+});
 
 // Track created projects for cleanup
 const createdProjectIds = [];
@@ -203,24 +210,10 @@ describe('Legacy formState migration', () => {
   let projectId;
   let projectDir;
 
-  // Find the projects dir by reading the server path logic:
-  // DATA_DIR/projects when not in pkg mode, otherwise projects/ at root
-  // We'll discover it by creating a project and checking the returned data
   before(async () => {
     const project = await createProject('Integration Test Legacy Migration');
     projectId = project.id;
-
-    // Find projects dir by guessing based on known layouts
-    const candidates = [
-      join(__dirname, '..', 'projects', projectId),
-      join(__dirname, '..', 'data', 'projects', projectId),
-    ];
-    for (const c of candidates) {
-      if (existsSync(c)) {
-        projectDir = c;
-        break;
-      }
-    }
+    projectDir = join(DATA_DIR, 'projects', projectId);
   });
 
   after(async () => {
@@ -228,12 +221,6 @@ describe('Legacy formState migration', () => {
   });
 
   it('migrates old formState to formStates on GET /api/projects/:id', async () => {
-    if (!projectDir) {
-      // Can't locate project dir — skip by passing trivially
-      // This avoids failing the test on non-standard layouts
-      return;
-    }
-
     const projectFilePath = join(projectDir, 'project.json');
     assert.ok(existsSync(projectFilePath), `project.json should exist at ${projectFilePath}`);
 
@@ -929,4 +916,5 @@ after(async () => {
       await deleteProject(id);
     } catch { /* best-effort cleanup */ }
   }
+  await server?.stop();
 });
