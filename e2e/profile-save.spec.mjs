@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-
 test('Settings → Profile save shows confirmation and persists', async ({ page, request }) => {
   // Snapshot original profile to restore afterward
   const original = await (await request.get('/api/user-profile')).json();
