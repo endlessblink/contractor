@@ -5023,11 +5023,12 @@
     /* Custom installments: card-per-row, two lines, fully readable */
     .custom-installments { padding: 14px; gap: 10px; }
     .custom-installment-row {
+      display: grid;
       grid-template-columns: auto 76px auto minmax(0, 1fr);
       grid-template-areas:
         "label pct suffix amount"
         "desc  desc desc   desc";
-      gap: 10px 10px;
+      gap: 0 10px;
       padding: 12px 14px;
       background: rgba(255,255,253,0.92);
       border: 1px solid var(--workspace-border);
@@ -5041,10 +5042,10 @@
     .custom-installment-row .pct-suffix {
       grid-area: suffix; align-self: center; color: var(--workspace-copy);
     }
-    .custom-installment-row .installment-description { grid-area: desc; }
+    .custom-installment-row .installment-description { grid-area: desc; margin-top: 10px; }
     .custom-installment-row .amount-preview {
       grid-area: amount; align-self: center; justify-self: start;
-      color: #15573f; font-weight: 700; margin: 0;
+      color: #15573f; font-weight: 700; margin: 0; white-space: nowrap;
     }
     .custom-installment-row input {
       width: 100%; min-width: 0;
