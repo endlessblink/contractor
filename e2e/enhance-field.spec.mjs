@@ -4,7 +4,8 @@ test('✨ expands a field only after approval, and never over newer text', async
   const created = await (await request.post('/api/projects', { data: { name: `בדיקת הרחבה ${Date.now()}` } })).json();
   await page.route('/api/setup-status', route => route.fulfill({ json: { setupComplete: true, hasProfile: true, version: '0.0.0' } }));
   await page.route('/api/enhance-field', route => route.fulfill({ json: { enhanced: 'טקסט מורחב' } }));
-  await page.goto(`/?view=document&project=${created.id}`);
+  // Loading the project resets the form, so wait for it before typing
+  await page.goto(`/?view=document&project=${created.id}`, { waitUntil: 'networkidle' });
 
   const field = page.locator('[name="serviceDetails"]');
   const button = page.locator('[data-enhance-field="serviceDetails"]');
