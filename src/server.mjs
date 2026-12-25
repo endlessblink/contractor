@@ -3613,15 +3613,33 @@ if (process.argv.includes('--reset')) {
 
 // ─── Start ────────────────────────────────────────────────────────────────────
 
+function openInBrowser(url) {
+  if (process.platform === 'win32') {
+    exec(`start "" "${url}"`, { shell: true }, (err) => { if (err) console.log('Browser open failed:', err.message); });
+  } else {
+    import('open').then(m => m.default(url)).catch(() => {});
+  }
+}
+
 if (MCP_MODE) {
   runContractorMcpServer({ services: contractorServices }).catch(error => {
     console.error('Contractor MCP server failed:', error.message);
     process.exitCode = 1;
   });
 } else {
-app.listen(PORT, '127.0.0.1', async () => {
-  const localUrl = `http://localhost:${PORT}`;
-  console.log(`Server running on port ${PORT}`);
+// Express reports a failed start to this same callback
+const httpServer = app.listen(PORT, '127.0.0.1', async (startError) => {
+  if (startError) {
+    const inUse = startError.code === 'EADDRINUSE';
+    console.error(inUse ? `Port ${PORT} is already in use. Contractor may already be running.` : `Could not start: ${startError.message}`);
+    // Launched a second time: show the copy that is already running, then leave
+    if (inUse && IS_PKG) openInBrowser(`http://localhost:${PORT}`);
+    setTimeout(() => process.exit(1), IS_PKG ? 2000 : 0);
+    return;
+  }
+  const { port } = httpServer.address(); // PORT=0 lets the system choose a free one
+  const localUrl = `http://localhost:${port}`;
+  console.log(`Server running on port ${port}`);
   console.log('\n────────────────────────────────────────');
   console.log(`Local app: ${localUrl}`);
   console.log('Open this URL in your browser');
@@ -3629,14 +3647,7 @@ app.listen(PORT, '127.0.0.1', async () => {
   const aiConfig = getProviderConfig();
   console.log(`AI Provider: ${aiConfig.provider} (${aiConfig.model}) — ${aiConfig.configured ? 'configured' : 'NOT configured'}`);
   if (IS_PKG || process.env.CONTRACTOR_OPEN === '1') {
-    setTimeout(() => {
-      const url = localUrl;
-      if (process.platform === 'win32') {
-        exec(`start "" "${url}"`, { shell: true }, (err) => { if (err) console.log('Browser open failed:', err.message); });
-      } else {
-        import('open').then(m => m.default(url)).catch(() => {});
-      }
-    }, 800);
+    setTimeout(() => openInBrowser(localUrl), 800);
   }
   // Version check — no auto-update, just check and report
   setTimeout(async () => {
