@@ -53,3 +53,15 @@ describe('frontend Knowledge extraction regressions', () => {
     assert.ok(indexHtml.includes('מסמכים נותחו'), 'source documents should be summarized by count instead of dumped inline');
   });
 });
+
+describe('frontend Markdown import regressions', () => {
+  it('accepts Markdown in the Knowledge upload surface', () => {
+    assert.ok(indexHtml.includes('accept=".docx,.pdf,.md"'), 'Knowledge upload should accept Markdown files');
+    assert.ok(indexHtml.includes('/api/import-markdown'), 'Markdown files should use the import endpoint');
+  });
+
+  it('restores descriptive imported payment installments', () => {
+    assert.ok(indexHtml.includes('paymentInstallments'), 'form state should preserve descriptive installments');
+    assert.ok(indexHtml.includes('paymentNotes'), 'form state should preserve additional payment terms');
+  });
+});
