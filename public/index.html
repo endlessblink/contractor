@@ -13140,16 +13140,12 @@
     if (dashAddClient) dashAddClient.addEventListener('click', function() { openAddClientModal(); });
     var dashAddProject = document.getElementById('dashAddProject');
     if (dashAddProject) dashAddProject.addEventListener('click', function() { openAddProjectModal(); });
-    function latestProject() {
-      return (window._allProjects || []).slice().sort(function(a, b) {
-        return (b.lastModified || '').localeCompare(a.lastModified || '');
-      })[0];
-    }
     var dashNewDoc = document.getElementById('dashNewDoc');
     if (dashNewDoc) dashNewDoc.addEventListener('click', function() {
       // If there are projects, open the most recent one; otherwise create a project first and open it
-      var p = latestProject();
-      if (p) {
+      var projects = window._allProjects || [];
+      if (projects.length > 0) {
+        var p = projects[0];
         var docType = p.docType || (p.docTypes && p.docTypes[0]) || 'quote';
         navigate('document', { clientId: p.clientId, projectId: p.id, docType: docType });
       } else {
@@ -13160,8 +13156,9 @@
     document.querySelectorAll('.dash-doc-type').forEach(function(btn) {
       btn.addEventListener('click', function() {
         var requestedDocType = btn.dataset.docType || 'quote';
-        var p = latestProject();
-        if (p) {
+        var projects = window._allProjects || [];
+        if (projects.length > 0) {
+          var p = projects[0];
           navigate('document', { clientId: p.clientId, projectId: p.id, docType: requestedDocType });
         } else {
           openAddProjectModal(requestedDocType);

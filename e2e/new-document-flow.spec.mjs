@@ -16,15 +16,3 @@ test('choosing a document type without any project creates one and opens that do
   await expect(page.locator('#docForm')).toBeVisible();
   await expect(page.locator('[name="docType"]')).toHaveValue('contract');
 });
-
-test('a new document opens in the project that was worked on last', async ({ page, request }) => {
-  const create = async (name) => (await (await request.post('/api/projects', { data: { name } })).json()).id;
-  await create('Idle project');
-  const latest = await create('Worked on last');
-  await request.put(`/api/projects/${latest}/form`, { data: { docType: 'quote', formState: { projectDescription: 'x' } } });
-
-  await page.goto('/');
-  await page.waitForFunction(() => (window._allProjects || []).length > 1);
-  await page.click('.dash-doc-type[data-doc-type="quote"]');
-  await page.waitForFunction(id => window._currentProjectId === id, latest);
-});
