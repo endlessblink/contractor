@@ -6688,7 +6688,6 @@
        TAB 1: CHAT
     ══════════════════════════════════════ */
     const messagesEl      = document.getElementById('messages');
-    const welcomeEl       = document.getElementById('welcome');
     const typingEl        = document.getElementById('typing');
     const inputEl         = document.getElementById('userInput');
     const sendBtn         = document.getElementById('sendBtn');
@@ -6845,7 +6844,7 @@
     }
 
     function addMessage(role, text, images) {
-      if (welcomeEl && welcomeEl.parentNode) welcomeEl.remove();
+      messagesEl.querySelector('.welcome')?.remove(); // redrawn on every project switch, so look it up
 
       const wrapper = document.createElement('div');
       wrapper.className = `message ${role}`;
@@ -7217,6 +7216,11 @@
 
       conversation.push({ role: 'user', content: userContent });
 
+      // The reply belongs to this project, even if another one is open when it arrives
+      const askedInProject = currentProjectId;
+      const askedConversation = [...conversation];
+      const projectIsOpen = () => currentProjectId === askedInProject;
+
       setLoading(true);
 
       let assistantMsgObj = null;
@@ -7282,12 +7286,13 @@
               const parsed = JSON.parse(data);
 
               if (parsed.type === 'text') {
-                if (!assistantMsgObj) {
+                fullText += parsed.text;
+                if (!projectIsOpen()) continue;
+                // No bubble yet, or it was cleared by switching away and back
+                if (!assistantMsgObj || !assistantMsgObj.el.isConnected) {
                   typingEl.classList.remove('visible');
                   assistantMsgObj = addMessage('assistant', '');
-                  fullText = '';
                 }
-                fullText += parsed.text;
                 // Strip hidden FORM_DATA block from display
                 const displayText = stripEmbeddedBlocks(fullText);
                 assistantMsgObj.setHTML(renderMarkdown(displayText));
@@ -7299,7 +7304,14 @@
           }
         }
 
-        if (fullText) {
+        if (fullText && !projectIsOpen()) {
+          if (askedInProject) {
+            await saveChatHistory(askedInProject, [...askedConversation, { role: 'assistant', content: fullText }]);
+          }
+        } else if (fullText) {
+          if (!assistantMsgObj || !assistantMsgObj.el.isConnected) {
+            assistantMsgObj = addMessage('assistant', fullText);
+          }
           // Save raw fullText (with hidden blocks) so they can be restored on reload
           conversation.push({ role: 'assistant', content: fullText });
 
@@ -9605,6 +9617,10 @@
     const autosaveText        = autosaveIndicator.querySelector('.autosave-text');
 
     let currentProjectId = null;
+    // The project whose saved content is on screen. While another one is loading, the form and chat are
+    // still empty, and saving them would erase the real content.
+    let loadedProjectId = null;
+    const isProjectLoaded = () => currentProjectId !== null && loadedProjectId === currentProjectId;
     let autosaveTimer = null;
     window._projectFormStates = {};
     window._activeDocType = 'quote';
@@ -9629,8 +9645,9 @@
 
     // ── Switch project ──
     async function switchProject(projectId, isInitialLoad = false) {
+      clearTimeout(autosaveTimer);
       // Save current state before switching (unless initial load)
-      if (!isInitialLoad && currentProjectId) {
+      if (!isInitialLoad && isProjectLoaded()) {
         await saveProjectChat();
         await saveProjectForm();
       }
@@ -9639,6 +9656,7 @@
       if (typeof resetForm === 'function') resetForm();
 
       currentProjectId = projectId || null;
+      loadedProjectId = null;
 
       // Update UI
       const hasProject = !!currentProjectId;
@@ -9647,9 +9665,11 @@
 
       if (hasProject) {
         try {
-          const res = await fetch(`/api/projects/${encodeURIComponent(currentProjectId)}`);
+          const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
           if (res.ok) {
             const data = await res.json();
+            if (currentProjectId !== projectId) return; // another project was opened meanwhile
+            loadedProjectId = projectId;
 
             // Restore chat history
             conversation.length = 0;
@@ -9657,7 +9677,8 @@
               // Clear messages UI
               messagesEl.innerHTML = '';
               data.chatHistory.forEach(msg => {
-                conversation.push(msg);
+                // Plain push: the saving one below would store a half-loaded history
+                Array.prototype.push.call(conversation, msg);
                 if (msg.role === 'user') {
                   addMessage('user', typeof msg.content === 'string' ? msg.content : '(תמונה + טקסט)');
                 } else if (msg.role === 'assistant') {
@@ -9716,6 +9737,10 @@
           }
         } catch (err) {
           console.error('Failed to load project:', err);
+        }
+        if (currentProjectId !== projectId) return;
+        if (!isProjectLoaded()) {
+          showError('הפרויקט לא נטען. רעננו את הדף לפני שממשיכים, כי שינויים לא יישמרו.');
         }
 
         // Set active project on server
@@ -9894,12 +9919,15 @@
     }
 
     async function saveProjectChat() {
-      if (!currentProjectId) return;
+      if (isProjectLoaded()) await saveChatHistory(currentProjectId, conversation);
+    }
+
+    async function saveChatHistory(projectId, chatHistory) {
       try {
-        await fetch(`/api/projects/${encodeURIComponent(currentProjectId)}/chat`, {
+        await fetch(`/api/projects/${encodeURIComponent(projectId)}/chat`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chatHistory: conversation }),
+          body: JSON.stringify({ chatHistory }),
         });
       } catch (err) {
         console.error('Failed to save chat:', err);
@@ -9907,7 +9935,7 @@
     }
 
     async function saveProjectForm() {
-      if (!currentProjectId) return;
+      if (!isProjectLoaded()) return;
       try {
         const state = getFormState();
         const docType = state.docType || window._activeDocType || 'quote';
@@ -9922,7 +9950,7 @@
     }
 
     function scheduleFormAutosave() {
-      if (!currentProjectId) return;
+      if (!isProjectLoaded()) return;
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(async () => {
         showAutosave('שומר...');
@@ -9933,7 +9961,7 @@
     // ── Manual save button ──
     const saveFormBtn = document.getElementById('saveFormBtn');
     saveFormBtn.addEventListener('click', async () => {
-      if (!currentProjectId) return;
+      if (!isProjectLoaded()) return;
       const label = saveFormBtn.querySelector('.save-btn-label');
       saveFormBtn.disabled = true;
       try {
@@ -10762,7 +10790,7 @@
 
     // Save form + chat state before page unload (refresh/close)
     window.addEventListener('beforeunload', () => {
-      if (currentProjectId) {
+      if (isProjectLoaded()) {
         // Use sendBeacon for reliable save on unload
         const state = getFormState();
         const docType = state.docType || window._activeDocType || 'quote';
@@ -13016,6 +13044,7 @@
       var sp = window._switchProject;
       if (sp && params.projectId) {
         sp(params.projectId).then(function() {
+          if (window._currentProjectId !== params.projectId) return; // another project was opened meanwhile
           if (params.docType) {
             var docTypeSelect = document.querySelector('[name="docType"]');
             if (docTypeSelect && docTypeSelect.value !== params.docType) {
