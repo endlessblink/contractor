@@ -3,18 +3,13 @@ import {
   Packer,
   Paragraph,
   TextRun,
-  Table,
   TableRow,
-  TableCell,
-  WidthType,
-  ShadingType,
   BorderStyle,
   Footer,
   ImageRun,
   convertInchesToTwip,
   AlignmentType,
   VerticalAlign,
-  TableLayoutType,
   LevelFormat,
 } from "docx";
 import fs from "node:fs";
@@ -24,6 +19,8 @@ import { IS_PKG, resolveData } from "./app-paths.mjs";
 import { processDocData } from "./shared/doc-skills/index.mjs";
 import { resolveClauses, getCategoryTexts } from "./shared/clause-resolver.mjs";
 import { parseServiceDetails, stripBullet, isOptionMetaLine } from "./shared/doc-skills/service-options.mjs";
+import { CLAUSE_SECTIONS, formatDocDate, resolveDocTemplate, showsClauseSection } from "./shared/doc-templates.mjs";
+import { createQuoteKit } from "./quote-kit.mjs";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -72,9 +69,6 @@ const FONT_OBJ = { ascii: FONT, cs: FONT, eastAsia: FONT, hAnsi: FONT };
 const BODY_SIZE = "11pt";
 const SMALL_SIZE = "9pt";
 
-const LIGHT_BLUE = "D6E4F0";
-const LIGHT_GRAY_BORDER = "BFBFBF";
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
 /** Create an RTL TextRun with consistent defaults. */
@@ -98,70 +92,6 @@ function rtlParagraph(children, opts = {}) {
     spacing: { after: 120 },
     ...opts,
   });
-}
-
-/** Create a section header as a shaded paragraph matching reference style. */
-function sectionHeader(text) {
-  return new Paragraph({
-    bidirectional: true,
-    spacing: { before: 360, after: 200 },
-    shading: { type: ShadingType.CLEAR, color: "auto", fill: LIGHT_BLUE },
-    border: {
-      top: { style: BorderStyle.SINGLE, size: 1, color: "9BB7D6", space: 4 },
-      bottom: { style: BorderStyle.SINGLE, size: 1, color: "9BB7D6", space: 4 },
-    },
-    children: [
-      rtlRun(text, {
-        bold: true,
-        boldComplexScript: true,
-        size: "14pt",
-        sizeComplexScript: "14pt",
-      }),
-    ],
-  });
-}
-
-/** Standard thin gray border definition */
-const thinBorder = {
-  style: BorderStyle.SINGLE,
-  size: 1,
-  color: LIGHT_GRAY_BORDER,
-};
-
-const cellBorders = {
-  top: thinBorder,
-  bottom: thinBorder,
-  left: thinBorder,
-  right: thinBorder,
-};
-
-const noBorders = {
-  top: { style: BorderStyle.NONE },
-  bottom: { style: BorderStyle.NONE },
-  left: { style: BorderStyle.NONE },
-  right: { style: BorderStyle.NONE },
-};
-
-/** Create a table cell with RTL paragraph */
-function makeCell(text, opts = {}) {
-  const { bold, shading, width, columnSpan, alignment } = opts;
-  const cellOpts = {
-    children: [
-      rtlParagraph(
-        [rtlRun(text, {
-          bold: bold || false,
-          boldComplexScript: bold || false,
-        })],
-        alignment ? { alignment } : {}
-      ),
-    ],
-    borders: cellBorders,
-    verticalAlign: VerticalAlign.CENTER,
-  };
-  if (shading) cellOpts.shading = shading;
-  if (width) cellOpts.width = width;
-  if (columnSpan) cellOpts.columnSpan = columnSpan;
-  return new TableCell(cellOpts);
 }
 
 /**
@@ -218,32 +148,6 @@ function dashParagraph(text) {
     numbering: { reference: "bullet-list", level: 0 },
     children: [rtlRun(stripBullet(text))],
   });
-}
-
-/**
- * Render a clause section: a shaded header followed by its clause texts.
- * Returns an array of paragraphs (empty if there are no texts, so the header
- * is never emitted for an empty section).
- *
- * @param {string} headerText
- * @param {string[]} texts
- * @param {'bullets'|'prose'} [style] - bullets = bulleted list (short clauses);
- *   prose = justified paragraphs (long-form legal clauses)
- */
-function clauseBlock(headerText, texts, style = 'bullets') {
-  if (!texts || texts.length === 0) return [];
-  const out = [sectionHeader(headerText)];
-  texts.forEach((text, i) => {
-    if (style === 'prose') {
-      out.push(rtlParagraph([rtlRun(text)], {
-        spacing: { before: i === 0 ? 60 : 0, after: 160 },
-        alignment: AlignmentType.BOTH,
-      }));
-    } else {
-      out.push(dashParagraph(text));
-    }
-  });
-  return out;
 }
 
 function normalizeArray(value) {
@@ -468,7 +372,6 @@ export async function generateDocument(data) {
     paymentTerms = { type: "two", installments: [] },
     timeline = "",
     generalNotes = "",
-    date = null,
     serviceType = "",
     selectedClauses = null,
     clauseEdits = {},
@@ -476,6 +379,12 @@ export async function generateDocument(data) {
   } = data;
 
   const language = userProfile.language || 'he';
+  const tpl = resolveDocTemplate(data.docTemplate, userProfile.docTemplate);
+  const kit = createQuoteKit(tpl);
+  const { run, paragraph, gap, heading, item, cell, table, rowStyle, headRow } = kit;
+  const flat = { spacing: { after: 0 } };
+  const toLeft = { alignment: AlignmentType.END }; // the far side of a right-to-left line
+  const centred = { alignment: AlignmentType.CENTER };
 
   // clausesDb was loaded at the top of generateDocument (before the doc-skills
   // pipeline) and attached as data._clausesDb.
@@ -495,509 +404,212 @@ export async function generateDocument(data) {
   } catch {
     logoBuffer = fs.existsSync(DEFAULT_LOGO_PATH) ? fs.readFileSync(DEFAULT_LOGO_PATH) : null;
   }
-  const fromToCellShading = { type: ShadingType.CLEAR, color: "auto", fill: LIGHT_BLUE };
 
-  // ── Document title based on type ──
-  const titleMap = {
-    quote: "הצעת מחיר",
-    contract: "חוזה עבודה",
-    workOrder: "הזמנת עבודה",
-    cv: "קורות חיים",
-  };
+  const titleMap = { quote: "הצעת מחיר", contract: "חוזה עבודה", workOrder: "הזמנת עבודה" };
   const docTitle = titleMap[documentType] || "הצעת מחיר";
-
-  // ── Date ──
-  const today = date || new Date().toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" });
-
-  // ── FROM/TO Table ──
-  const fromToTable = new Table({
-    visuallyRightToLeft: true,
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    rows: [
-      new TableRow({
-        children: [
-          makeCell(`מאת: ${userProfile.nameEn || userProfile.name || ''}`, { bold: true, shading: fromToCellShading, width: { size: 50, type: WidthType.PERCENTAGE } }),
-          makeCell(`לכבוד: ${clientName}`, { bold: true, shading: fromToCellShading, width: { size: 50, type: WidthType.PERCENTAGE } }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          makeCell(userProfile.company || '', { shading: fromToCellShading, width: { size: 50, type: WidthType.PERCENTAGE } }),
-          makeCell(clientCompany || "", { shading: fromToCellShading, width: { size: 50, type: WidthType.PERCENTAGE } }),
-        ],
-      }),
-    ],
-  });
-
-  // ── Pricing Table ──
-  const pricingHeaderShading = { type: ShadingType.CLEAR, color: "auto", fill: LIGHT_BLUE };
-
+  const today = formatDocDate(data.date || data.documentDate);
+  const supplierName = userProfile.nameEn || userProfile.name || '';
+  const supplierLine = [userProfile.name || userProfile.nameEn, userProfile.title].filter(Boolean).join(' · ');
   const formatPrice = (n) => n.toLocaleString("he-IL") + " ₪";
+  const sumItems = (items) => items.reduce((sum, i) => sum + (i.quantity || 1) * (i.unitPrice || 0), 0);
 
-  /** Build item rows for an array of pricing items */
-  function buildPricingRows(items) {
-    return items.map((item) => {
-      const total = (item.quantity || 1) * (item.unitPrice || 0);
-      return new TableRow({
-        children: [
-          makeCell(item.description || "", { width: { size: 45, type: WidthType.PERCENTAGE } }),
-          makeCell(String(item.quantity || 1), { width: { size: 15, type: WidthType.PERCENTAGE } }),
-          makeCell(formatPrice(item.unitPrice || 0), { width: { size: 20, type: WidthType.PERCENTAGE } }),
-          makeCell(formatPrice(total), { width: { size: 20, type: WidthType.PERCENTAGE } }),
-        ],
-      });
-    });
-  }
+  const bodyChildren = [];
 
-  /** Build a complete pricing table (header + rows + total row) */
-  function buildPricingTable(items) {
-    const subtotal = items.reduce((sum, item) => sum + (item.quantity || 1) * (item.unitPrice || 0), 0);
-    return new Table({
-      visuallyRightToLeft: true,
-      width: { size: 100, type: WidthType.PERCENTAGE },
-      layout: TableLayoutType.FIXED,
-      columnWidths: [4500, 1500, 2000, 2000],
-      rows: [
-        new TableRow({
-          children: [
-            makeCell("פירוט", { bold: true, shading: pricingHeaderShading, width: { size: 45, type: WidthType.PERCENTAGE } }),
-            makeCell("כמות", { bold: true, shading: pricingHeaderShading, width: { size: 15, type: WidthType.PERCENTAGE } }),
-            makeCell("מחיר ליחידה", { bold: true, shading: pricingHeaderShading, width: { size: 20, type: WidthType.PERCENTAGE } }),
-            makeCell('סה"כ', { bold: true, shading: pricingHeaderShading, width: { size: 20, type: WidthType.PERCENTAGE } }),
-          ],
-        }),
-        ...buildPricingRows(items),
-        new TableRow({
-          children: [
-            makeCell("", { width: { size: 45, type: WidthType.PERCENTAGE } }),
-            makeCell("", { width: { size: 15, type: WidthType.PERCENTAGE } }),
-            makeCell('סה"כ לפני מע"מ', { bold: true, shading: pricingHeaderShading, width: { size: 20, type: WidthType.PERCENTAGE } }),
-            makeCell(formatPrice(subtotal), { bold: true, shading: pricingHeaderShading, width: { size: 20, type: WidthType.PERCENTAGE } }),
-          ],
-        }),
-      ],
-    });
-  }
-
-  // Detect whether any items carry an option field
-  const hasOptions = pricingItems.some(item => item.option != null && String(item.option).trim() !== "");
-
-  // For single-table path: calculate total for use in payment terms section below
-  const totalBeforeVat = hasOptions
-    ? 0  // not used when options are present
-    : pricingItems.reduce((sum, item) => sum + (item.quantity || 1) * (item.unitPrice || 0), 0);
-
-  // Pre-build option groups (used further down in the body-children section)
-  let sharedItems = [];
-  let optionGroups = {}; // { "1": [...], "2": [...] }
-  if (hasOptions) {
-    for (const item of pricingItems) {
-      const opt = item.option != null ? String(item.option).trim() : "";
-      if (opt === "") {
-        sharedItems.push(item);
-      } else {
-        if (!optionGroups[opt]) optionGroups[opt] = [];
-        optionGroups[opt].push(item);
-      }
-    }
-  }
-
-  // Single-table (no options) — built once here for use in the body section
-  const pricingTable = hasOptions ? null : buildPricingTable(pricingItems);
-
-  // ── Signature Section ──
-  function signatureCell(label) {
-    return new TableCell({
-      width: { size: 33, type: WidthType.PERCENTAGE },
-      borders: noBorders,
-      verticalAlign: VerticalAlign.BOTTOM,
-      children: [
-        rtlParagraph([rtlRun("_________________")], { spacing: { after: 40 }, alignment: AlignmentType.CENTER }),
-        rtlParagraph([rtlRun(label, { size: "10pt", sizeComplexScript: "10pt" })], { spacing: { after: 0 }, alignment: AlignmentType.CENTER }),
-      ],
-    });
-  }
-
-  function signatureRow(col1, col2, col3) {
-    return new TableRow({
-      children: [signatureCell(col1), signatureCell(col2), signatureCell(col3)],
-    });
-  }
-
-  const signatureTitle = rtlParagraph(
-    [rtlRun("חתימה על מסמך זה מהווה אישור והתחייבות לכל הרשום לעיל", {
-      bold: true, boldComplexScript: true,
-      size: "11pt", sizeComplexScript: "11pt",
-    })],
-    { spacing: { before: 400, after: 300 }, alignment: AlignmentType.CENTER }
-  );
-
-  const signatureTable = new Table({
-    visuallyRightToLeft: true,
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    borders: {
-      top: { style: BorderStyle.NONE },
-      bottom: { style: BorderStyle.NONE },
-      left: { style: BorderStyle.NONE },
-      right: { style: BorderStyle.NONE },
-      insideHorizontal: { style: BorderStyle.NONE },
-      insideVertical: { style: BorderStyle.NONE },
-    },
-    rows: [
-      signatureRow("שם הלקוח", "חתימה וחותמת", "תאריך"),
-      new TableRow({
-        children: [
-          new TableCell({ borders: noBorders, children: [rtlParagraph([rtlRun("")], { spacing: { after: 200 } })] }),
-          new TableCell({ borders: noBorders, children: [rtlParagraph([rtlRun("")], { spacing: { after: 200 } })] }),
-          new TableCell({ borders: noBorders, children: [rtlParagraph([rtlRun("")], { spacing: { after: 200 } })] }),
-        ],
-      }),
-      signatureRow("שם מבצע העבודה", "חתימה וחותמת", "תאריך"),
-    ],
+  // ── Header ──
+  const titleRun = run(docTitle, {
+    pt: tpl.title, bold: tpl.headingStyle !== 'dash', color: tpl.accent,
   });
-
-  // ── Footer ──
-  const footerTable = new Table({
-    visuallyRightToLeft: true,
-    width: { size: 100, type: WidthType.PERCENTAGE },
-    borders: {
-      top: { style: BorderStyle.SINGLE, size: 1, color: LIGHT_GRAY_BORDER },
-      bottom: { style: BorderStyle.NONE },
-      left: { style: BorderStyle.NONE },
-      right: { style: BorderStyle.NONE },
-      insideHorizontal: { style: BorderStyle.NONE },
-      insideVertical: { style: BorderStyle.NONE },
-    },
-    rows: [
-      new TableRow({
-        children: [
-          new TableCell({
-            width: { size: 20, type: WidthType.PERCENTAGE },
-            verticalAlign: VerticalAlign.CENTER,
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                bidirectional: true,
-                children: logoBuffer ? [
-                  new ImageRun({
-                    data: logoBuffer,
-                    transformation: fitLogo(logoBuffer, 80),
-                    type: "png",
-                  }),
-                ] : [],
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: 80, type: WidthType.PERCENTAGE },
-            verticalAlign: VerticalAlign.CENTER,
-            borders: noBorders,
-            children: [
-              new Paragraph({
-                bidirectional: true,
-                alignment: AlignmentType.LEFT,
-                spacing: { after: 0 },
-                children: [rtlRun(userProfile.name || '', { bold: true, boldComplexScript: true, size: SMALL_SIZE, sizeComplexScript: SMALL_SIZE })],
-              }),
-              new Paragraph({
-                bidirectional: true,
-                alignment: AlignmentType.LEFT,
-                spacing: { after: 0 },
-                children: [rtlRun(userProfile.title || '', { size: SMALL_SIZE, sizeComplexScript: SMALL_SIZE })],
-              }),
-              new Paragraph({
-                bidirectional: true,
-                alignment: AlignmentType.LEFT,
-                spacing: { after: 0 },
-                children: [new TextRun({ text: [userProfile.email, userProfile.website].filter(Boolean).join(' | '), font: FONT_OBJ, size: SMALL_SIZE, sizeComplexScript: SMALL_SIZE, rightToLeft: false })],
-              }),
-              new Paragraph({
-                bidirectional: true,
-                alignment: AlignmentType.LEFT,
-                spacing: { after: 0 },
-                children: [new TextRun({ text: userProfile.phone || '', font: FONT_OBJ, size: SMALL_SIZE, sizeComplexScript: SMALL_SIZE, rightToLeft: false })],
-              }),
-            ],
-          }),
-        ],
+  const small = (text, opts = {}) => run(text, { pt: 9, color: tpl.muted, ...opts });
+  if (tpl.numbered) {
+    bodyChildren.push(
+      paragraph([titleRun], { ...centred, spacing: { after: 40 } }),
+      paragraph([small([`תאריך ${today}`, supplierLine].filter(Boolean).join('  ·  '))], {
+        ...centred, spacing: { after: 120 }, border: { bottom: { ...kit.line, color: tpl.accent, space: 6 } },
       }),
+    );
+  } else {
+    const rule = { standard: kit.line, clear: kit.strong, professional: { ...kit.strong, size: 18 } }[tpl.key];
+    // Plain paragraphs, not a table: some word processors ignore right-to-left tables,
+    // and the title must open the page on the right everywhere.
+    bodyChildren.push(
+      paragraph([titleRun], { spacing: { after: 20 } }),
+      paragraph([small([`תאריך ${today}`, supplierLine].filter(Boolean).join('   ·   '))], {
+        spacing: { after: 160 }, ...(rule ? { border: { bottom: { ...rule, space: 8 } } } : {}),
+      }),
+    );
+  }
+
+  // ── From / To ──
+  if (tpl.numbered) bodyChildren.push(heading("הצדדים"));
+  const party = (label, lines) => {
+    const align = tpl.partiesStyle === 'grid' ? centred : {};
+    return [
+      paragraph([small(label)], { ...align, spacing: { after: 20 } }),
+      ...lines.filter(l => l.text).map((l, i) => paragraph(
+        [run(l.text, { bold: i === 0, rtl: !l.ltr })], { ...align, spacing: { after: 20 } })),
+    ];
+  };
+  const partyStyle = {
+    grid: { borders: { top: kit.line, bottom: kit.line, left: kit.line, right: kit.line }, shade: tpl.soft },
+    panel: { shade: tpl.soft, margins: { top: 140, bottom: 120, left: 180, right: 180 } },
+    plain: { margins: { top: 20, bottom: 20, left: 0, right: 0 } },
+  }[tpl.partiesStyle];
+  bodyChildren.push(table([new TableRow({
+    cantSplit: true,
+    children: [
+      cell(party('מאת', [
+        { text: supplierName }, { text: userProfile.company }, { text: userProfile.title },
+        { text: userProfile.email, ltr: true },
+      ]), { width: 50, verticalAlign: VerticalAlign.TOP, ...partyStyle }),
+      cell(party('לכבוד', [{ text: clientName }, { text: clientCompany }]),
+        { width: 50, verticalAlign: VerticalAlign.TOP, ...partyStyle }),
     ],
-  });
+  })], [5000, 5000]), gap(0));
 
-  const footer = new Footer({ children: [footerTable] });
+  // ── Project description ──
+  if (projectDescription) {
+    bodyChildren.push(heading("תיאור הפרויקט"));
+    const lines = projectDescription.split("\n").filter(l => l.trim());
+    lines.forEach(l => bodyChildren.push(tpl.numbered && lines.length > 1 ? item(l) : paragraph([run(l)])));
+  }
 
-  // ── Build body children ──
-  const bodyChildren = [
-    // Date
-    rtlParagraph(
-      [rtlRun(`תאריך ${today}`, { size: "11pt", sizeComplexScript: "11pt" })],
-      { spacing: { after: 60 } }
-    ),
-
-    // Title
-    rtlParagraph(
-      [rtlRun(`${docTitle} –`, {
-        bold: true, boldComplexScript: true,
-        size: "22pt", sizeComplexScript: "22pt",
-      })],
-      { spacing: { after: 60 }, alignment: AlignmentType.CENTER }
-    ),
-
-    // Subtitle (project description)
-    rtlParagraph(
-      [rtlRun(projectDescription, { size: "13pt", sizeComplexScript: "13pt" })],
-      { spacing: { after: 300 }, alignment: AlignmentType.CENTER }
-    ),
-
-    // FROM/TO
-    fromToTable,
-    rtlParagraph([rtlRun("")], { spacing: { after: 40 } }),
-  ];
-
-  // Service details section
+  // ── Service details ──
   if (serviceDetails) {
-    bodyChildren.push(sectionHeader("פירוט השירות"));
+    bodyChildren.push(heading("פירוט השירות"));
     // Parse lines into options and plain text (shared with the HTML preview)
     const { options, plainLines } = parseServiceDetails(serviceDetails);
 
-    // Render plain lines first (skip meta-sentences about options when options table follows)
+    // Plain lines first (skip meta-sentences about options when an options table follows)
     for (const line of plainLines) {
       if (options.length > 0 && isOptionMetaLine(line)) continue;
-      if (line.startsWith("•") || line.startsWith("-")) {
-        bodyChildren.push(dashParagraph(line.replace(/^[•\-]\s*/, "")));
-      } else {
-        bodyChildren.push(rtlParagraph([rtlRun(line)], { spacing: { after: 80 } }));
-      }
+      const bulleted = line.startsWith("•") || line.startsWith("-");
+      bodyChildren.push(bulleted || tpl.numbered ? item(line) : paragraph([run(line)], { spacing: { after: 60 } }));
     }
 
-    // Render options as a table
     if (options.length > 0) {
-      const optHeaderShading = { type: ShadingType.CLEAR, color: "auto", fill: LIGHT_BLUE };
-      const cellMargins = { top: 80, bottom: 80, left: 120, right: 120 };
-      const optRows = [
-        new TableRow({
-          tableHeader: true,
-          children: [
-            new TableCell({
-              width: { size: 20, type: WidthType.PERCENTAGE },
-              borders: cellBorders,
-              verticalAlign: VerticalAlign.CENTER,
-              margins: cellMargins,
-              shading: optHeaderShading,
-              children: [rtlParagraph([rtlRun("אופציה", { bold: true, boldComplexScript: true })])],
-            }),
-            new TableCell({
-              width: { size: 80, type: WidthType.PERCENTAGE },
-              borders: cellBorders,
-              verticalAlign: VerticalAlign.CENTER,
-              margins: cellMargins,
-              shading: optHeaderShading,
-              children: [rtlParagraph([rtlRun("פירוט", { bold: true, boldComplexScript: true })])],
-            }),
-          ],
+      const widths = [20, 80];
+      bodyChildren.push(table([
+        headRow(["אופציה", "פירוט"], widths),
+        ...options.map((opt, i) => {
+          const style = { ...rowStyle('body', i), verticalAlign: VerticalAlign.TOP };
+          const description = [
+            ...(opt.title ? [paragraph([run(opt.title, { bold: true })], { spacing: { after: 60 } })] : []),
+            ...opt.details.map(detail => paragraph([run(detail)], {
+              spacing: { after: 50 }, numbering: { reference: "bullet-list", level: 0 },
+            })),
+          ];
+          return new TableRow({
+            cantSplit: true,
+            children: [
+              cell(opt.label, { ...style, width: widths[0], bold: true }),
+              cell(description.length ? description : '', { ...style, width: widths[1] }),
+            ],
+          });
         }),
-      ];
+      ], [2000, 8000]), gap(0));
+    }
+  }
 
-      for (const opt of options) {
-        const descParagraphs = [];
-        if (opt.title) {
-          descParagraphs.push(rtlParagraph(
-            [rtlRun(opt.title, { bold: true, boldComplexScript: true })],
-            { spacing: { after: 100 } }
-          ));
-        }
-        opt.details.forEach((detail, di) => {
-          descParagraphs.push(rtlParagraph(
-            [rtlRun(detail)],
-            { spacing: { before: di === 0 ? 40 : 0, after: 80 }, numbering: { reference: "bullet-list", level: 0 } }
-          ));
-        });
-        if (descParagraphs.length === 0) {
-          descParagraphs.push(rtlParagraph([rtlRun('')]));
-        }
-
-        optRows.push(new TableRow({
+  // ── Pricing ──
+  function buildPricingTable(items) {
+    const widths = [45, 15, 20, 20];
+    const foot = rowStyle('foot');
+    const quiet = tpl.tableStyle === 'open' ? { color: tpl.muted } : {};
+    return table([
+      headRow(["פירוט", "כמות", "מחיר ליחידה", 'סה"כ'], widths),
+      ...items.map((entry, i) => {
+        const style = rowStyle('body', i);
+        return new TableRow({
           cantSplit: true,
           children: [
-            new TableCell({
-              width: { size: 20, type: WidthType.PERCENTAGE },
-              borders: cellBorders,
-              verticalAlign: VerticalAlign.CENTER,
-              margins: cellMargins,
-              children: [rtlParagraph([rtlRun(opt.label, { bold: true, boldComplexScript: true })])],
-            }),
-            new TableCell({
-              width: { size: 80, type: WidthType.PERCENTAGE },
-              borders: cellBorders,
-              verticalAlign: VerticalAlign.TOP,
-              margins: cellMargins,
-              children: descParagraphs,
-            }),
-          ],
-        }));
-      }
-
-      bodyChildren.push(new Table({
-        rows: optRows,
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        layout: TableLayoutType.FIXED,
-        columnWidths: [2000, 8000],
-        visuallyRightToLeft: true,
-      }));
-    }
-
-    bodyChildren.push(rtlParagraph([rtlRun("")], { spacing: { after: 40 } }));
-  }
-
-  // Pricing section
-  if (pricingItems.length > 0) {
-    bodyChildren.push(sectionHeader("עלות"));
-
-    if (hasOptions) {
-      // Shared (non-option) items first, if any
-      if (sharedItems.length > 0) {
-        bodyChildren.push(buildPricingTable(sharedItems));
-        bodyChildren.push(rtlParagraph([rtlRun("")], { spacing: { after: 40 } }));
-      }
-
-      // One section per option
-      for (const [optKey, optItems] of Object.entries(optionGroups)) {
-        // Use the first item's description as subtitle if available
-        const firstDesc = optItems[0] && optItems[0].description ? optItems[0].description : "";
-        const optionLabel = firstDesc
-          ? `אופציה ${optKey} — ${firstDesc}`
-          : `אופציה ${optKey}`;
-
-        bodyChildren.push(
-          new Paragraph({
-            bidirectional: true,
-            spacing: { before: 200, after: 120 },
-            children: [
-              rtlRun(optionLabel, {
-                bold: true,
-                boldComplexScript: true,
-                size: "12pt",
-                sizeComplexScript: "12pt",
-              }),
-            ],
-          })
-        );
-
-        // Include shared items in this option's table so the subtotal is complete
-        const tableItems = [...sharedItems, ...optItems];
-        bodyChildren.push(buildPricingTable(tableItems));
-        bodyChildren.push(rtlParagraph([rtlRun("")], { spacing: { after: 40 } }));
-      }
-    } else {
-      bodyChildren.push(pricingTable);
-    }
-  }
-
-  // Payment terms section
-  if (paymentTerms && paymentTerms.installments && paymentTerms.installments.length > 0) {
-    bodyChildren.push(sectionHeader("תמורה ותנאי תשלום"));
-
-    // Compute totals for amount display
-    const paymentTotals = [];
-    if (hasOptions) {
-      for (const [optKey, optItems] of Object.entries(optionGroups)) {
-        const shared = sharedItems.reduce((s, i) => s + (i.quantity || 1) * (i.unitPrice || 0), 0);
-        const optTotal = optItems.reduce((s, i) => s + (i.quantity || 1) * (i.unitPrice || 0), 0) + shared;
-        paymentTotals.push({ label: `אופציה ${optKey}`, total: optTotal });
-      }
-    } else if (totalBeforeVat > 0) {
-      paymentTotals.push({ label: null, total: totalBeforeVat });
-    }
-
-    // Build installments as a table (side by side)
-    const installs = paymentTerms.installments;
-    const colWidth = Math.floor(100 / Math.max(installs.length, 1));
-
-    // For each total (per option or single), render a payment table
-    const totalsToShow = paymentTotals.length > 0 ? paymentTotals : [{ label: null, total: 0 }];
-
-    for (const pt of totalsToShow) {
-      if (pt.label && paymentTotals.length > 1) {
-        bodyChildren.push(rtlParagraph(
-          [rtlRun(pt.label, { bold: true, boldComplexScript: true })],
-          { spacing: { before: 160, after: 80 } }
-        ));
-      }
-
-      // Installment cells
-      const cells = installs.map(inst => {
-        const pct = inst.percentage;
-        const amount = pt.total > 0 ? Math.round(pt.total * pct / 100) : 0;
-        const amountStr = amount > 0 ? ` בסך של ${formatPrice(amount)} + מע"מ` : '';
-        const text = `${inst.description} – ${pct}%${amountStr}`;
-
-        return new TableCell({
-          width: { size: colWidth, type: WidthType.PERCENTAGE },
-          borders: cellBorders,
-          margins: { top: 60, bottom: 60, left: 100, right: 100 },
-          children: [
-            new Paragraph({
-              bidirectional: true,
-              numbering: { reference: "bullet-list", level: 0 },
-              children: [rtlRun(text)],
-            }),
+            cell(entry.description || "", { ...style, width: widths[0] }),
+            cell(String(entry.quantity || 1), { ...style, ...quiet, width: widths[1] }),
+            cell(formatPrice(entry.unitPrice || 0), { ...style, ...quiet, width: widths[2] }),
+            cell(formatPrice((entry.quantity || 1) * (entry.unitPrice || 0)), { ...style, width: widths[3] }),
           ],
         });
-      });
+      }),
+      new TableRow({
+        cantSplit: true,
+        children: [
+          cell('סה"כ לפני מע"מ', { ...foot, width: 80, columnSpan: 3, bold: true }),
+          cell(formatPrice(sumItems(items)), { ...foot, width: widths[3], bold: true }),
+        ],
+      }),
+    ], [4500, 1500, 2000, 2000]);
+  }
 
-      bodyChildren.push(new Table({
-        rows: [new TableRow({ children: cells })],
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        layout: TableLayoutType.FIXED,
-        visuallyRightToLeft: true,
-      }));
+  const optionOf = (entry) => entry.option != null ? String(entry.option).trim() : "";
+  const sharedItems = pricingItems.filter(entry => !optionOf(entry));
+  const optionGroups = {}; // { "1": [...], "2": [...] }
+  for (const entry of pricingItems) {
+    const opt = optionOf(entry);
+    if (opt) (optionGroups[opt] ||= []).push(entry);
+  }
+  const hasOptions = Object.keys(optionGroups).length > 0;
 
-      // Totals already shown in pricing tables — no duplication needed
-    }
-
-    // Add payment clauses for any doc type (filtered by appliesTo in the resolver).
-    // Notes are reconciled against clauses by the dedupe-notes doc-skill, so no
-    // per-clause dedup hack is needed here.
-    if (clausesDb) {
-      const paymentClauses = getClauseTexts('paymentTerms');
-      paymentClauses.forEach(text => bodyChildren.push(dashParagraph(text)));
-    }
-    const invoiceClauseSelected = selectedClauses && selectedClauses.includes('payment-invoice');
-    if (!invoiceClauseSelected) {
-      bodyChildren.push(dashParagraph('לאחר קבלת התשלום המלא תישלח חשבונית מס.'));
+  if (pricingItems.length > 0) {
+    bodyChildren.push(heading("עלות"));
+    if (hasOptions) {
+      if (sharedItems.length > 0) bodyChildren.push(buildPricingTable(sharedItems), gap());
+      for (const [optKey, optItems] of Object.entries(optionGroups)) {
+        const firstDesc = optItems[0]?.description || "";
+        bodyChildren.push(
+          paragraph([run(firstDesc ? `אופציה ${optKey} — ${firstDesc}` : `אופציה ${optKey}`, { bold: true, pt: tpl.body + 1 })],
+            { keepNext: true, spacing: { before: 160, after: 80 } }),
+          // Shared items are part of every option, so each subtotal is complete
+          buildPricingTable([...sharedItems, ...optItems]), gap(),
+        );
+      }
+    } else {
+      bodyChildren.push(buildPricingTable(pricingItems), gap(0));
     }
   }
 
-  // Timeline section
+  // ── Timeline ──
   if (timeline) {
-    bodyChildren.push(sectionHeader("לוחות זמנים"));
-    const timelineLines = timeline.split("\n").filter(l => l.trim());
-    for (const line of timelineLines) {
-      bodyChildren.push(dashParagraph(line.replace(/^[•\-]\s*/, "")));
+    bodyChildren.push(heading("לוחות זמנים"));
+    timeline.split("\n").filter(l => l.trim()).forEach(l => bodyChildren.push(item(l)));
+  }
+
+  // ── Payment terms ──
+  if (paymentTerms?.installments?.length > 0) {
+    bodyChildren.push(heading("תמורה ותנאי תשלום"));
+    const installs = paymentTerms.installments;
+    const totals = hasOptions
+      ? Object.entries(optionGroups).map(([key, items]) => ({ label: `אופציה ${key}`, total: sumItems(items) + sumItems(sharedItems) }))
+      : [{ label: null, total: sumItems(pricingItems) }];
+
+    for (const { label, total } of totals) {
+      if (label && totals.length > 1) {
+        bodyChildren.push(paragraph([run(label, { bold: true })], { keepNext: true, spacing: { before: 120, after: 60 } }));
+      }
+      const amountOf = (inst) => total > 0 ? `${formatPrice(Math.round(total * inst.percentage / 100))} + מע"מ` : '';
+      if (tpl.numbered) {
+        installs.forEach(inst => bodyChildren.push(item(
+          `${inst.percentage}% – ${inst.description}${amountOf(inst) ? ` בסך של ${amountOf(inst)}` : ''}`)));
+        continue;
+      }
+      const borders = { top: kit.line, bottom: kit.line, left: kit.line, right: kit.line };
+      bodyChildren.push(table([new TableRow({
+        cantSplit: true,
+        children: installs.map(inst => cell([
+          paragraph([run(`${inst.percentage}%`, { bold: true, rtl: false }), run(` ${inst.description}`)], { spacing: { after: 20 } }),
+          ...(amountOf(inst) ? [paragraph([run(amountOf(inst), { color: tpl.muted })], flat)] : []),
+        ], { borders, width: Math.floor(100 / installs.length), verticalAlign: VerticalAlign.TOP, margins: { top: 100, bottom: 100, left: 140, right: 140 } })),
+      })], installs.map(() => Math.floor(10000 / installs.length))), gap(60));
+    }
+
+    // Payment clauses for any doc type (filtered by appliesTo in the resolver).
+    // Notes are reconciled against clauses by the dedupe-notes doc-skill.
+    getClauseTexts('paymentTerms').forEach(text => bodyChildren.push(item(text)));
+    if (!selectedClauses?.includes('payment-invoice')) {
+      bodyChildren.push(item('לאחר קבלת התשלום המלא תישלח חשבונית מס.'));
     }
   }
 
-  // ── Legal / terms clause sections ──
-  // Each section renders iff its category yields clauses for the current doc
-  // type. getClauseTexts filters by appliesTo, so quotes get their quote-only
-  // clauses (validity, VAT exclusion, …) and contract-only categories stay
-  // hidden on quotes via the empty-array guard inside clauseBlock.
-  // Short-list clauses use bulleted style; long-form legal clauses use prose.
-  bodyChildren.push(...clauseBlock('התחייבויות הלקוח', getClauseTexts('clientObligations'), 'bullets'));
-  bodyChildren.push(...clauseBlock('הפסקת עבודה מוקדמת', getClauseTexts('earlyTermination'), 'bullets'));
-  bodyChildren.push(...clauseBlock('תיקונים והערות', getClauseTexts('revisions'), 'bullets'));
-  bodyChildren.push(...clauseBlock('תהליך סיום ומסירה', getClauseTexts('deliveryProcess'), 'bullets'));
-  bodyChildren.push(...clauseBlock('קניין רוחני, רישוי ואחריות', getClauseTexts('intellectualProperty'), 'bullets'));
-  bodyChildren.push(...clauseBlock('הצהרות לקוח (AI גנרטיבי)', getClauseTexts('aiDisclaimers'), 'bullets'));
-  bodyChildren.push(...clauseBlock('הגדרת "סיום" ותקופת אחריות', getClauseTexts('warrantyAndCompletion'), 'bullets'));
-  bodyChildren.push(...clauseBlock('אחריות לשימוש מסחרי', getClauseTexts('commercialResponsibility'), 'bullets'));
-  bodyChildren.push(...clauseBlock('סודיות', getClauseTexts('confidentiality'), 'bullets'));
-  bodyChildren.push(...clauseBlock('סיום הפרויקט', getClauseTexts('projectTermination'), 'bullets'));
-  bodyChildren.push(...clauseBlock('תנאים כלליים', getClauseTexts('generalTerms'), 'bullets'));
-
-  // General notes section (project-specific remarks only — legal/terms content
-  // lives in the clause sections; the dedupe-notes skill strips any note line
-  // that duplicates a clause, which can leave notes empty).
+  // ── General notes (project-specific remarks; the dedupe-notes skill strips
+  // any line that repeats a clause, which can leave them empty) ──
   if (generalNotes) {
     let noteLines = generalNotes.split("\n").filter(l => l.trim());
     // If all notes are on one line, split by period/sentence
@@ -1005,27 +617,62 @@ export async function generateDocument(data) {
       noteLines = noteLines[0].split(/\.\s+/).filter(l => l.trim()).map(l => l.endsWith('.') ? l : l + '.');
     }
     if (noteLines.length > 0) {
-      bodyChildren.push(sectionHeader("הערות כלליות"));
-      for (const line of noteLines) {
-        bodyChildren.push(dashParagraph(line.replace(/^[•\-]\s*/, "")));
-      }
+      bodyChildren.push(heading("הערות כלליות"), ...noteLines.map(l => item(l)));
     }
   }
 
-  // Signature — controlled by doctype-sections skill (_sectionFlags.showSignature)
-  const showSignature = data._sectionFlags?.showSignature !== false
-    ? (documentType === 'contract' || documentType === 'workOrder')  // fallback if skill didn't run
-    : data._sectionFlags.showSignature;
-  if (showSignature) {
-    const signatureBindingInTerms = selectedClauses && selectedClauses.includes('general-signature-binding');
-    if (!signatureBindingInTerms) {
-      bodyChildren.push(signatureTitle);
-    }
-    bodyChildren.push(signatureTable);
+  // ── Legal / terms clause sections ──
+  // A section is printed when its category has clauses for this document type.
+  for (const { key, title } of CLAUSE_SECTIONS) {
+    const texts = showsClauseSection(tpl, documentType, key) ? getClauseTexts(key) : [];
+    if (texts.length > 0) bodyChildren.push(heading(title), ...texts.map(text => item(text)));
   }
+
+  // ── Signature ── the full block (name, signature, date) for contracts and work
+  // orders (doctype-sections skill); a quote gets one approval line for each side.
+  const signCell = (label, width) => cell([
+    paragraph([run("_________________", { color: tpl.numbered ? tpl.ink : tpl.muted })], { ...centred, spacing: { after: 40 } }),
+    paragraph([small(label)], { ...centred, ...flat }),
+  ], { width, verticalAlign: VerticalAlign.BOTTOM, margins: { top: 360, bottom: 0, left: 60, right: 60 } });
+  const signRow = (labels) => new TableRow({
+    cantSplit: true, children: labels.map(label => signCell(label, Math.floor(100 / labels.length))),
+  });
+
+  if (tpl.numbered) bodyChildren.push(heading("חתימות"));
+  if (data._sectionFlags?.showSignature) {
+    if (!selectedClauses?.includes('general-signature-binding')) {
+      bodyChildren.push(paragraph([run("חתימה על מסמך זה מהווה אישור והתחייבות לכל הרשום לעיל", { bold: true })],
+        { ...centred, keepNext: true, spacing: { before: tpl.numbered ? 60 : 320, after: 60 } }));
+    }
+    bodyChildren.push(table([
+      signRow(["שם הלקוח", "חתימה וחותמת", "תאריך"]),
+      signRow(["שם מבצע העבודה", "חתימה וחותמת", "תאריך"]),
+    ], [3334, 3333, 3333]));
+  } else {
+    bodyChildren.push(gap(120), table([signRow(["הלקוח", "הספק"])], [5000, 5000]));
+  }
+
+  // ── Footer ──
+  const contact = [userProfile.email, userProfile.website, userProfile.phone].filter(Boolean).join(' | ');
+  const footerBorders = { ...kit.NO_BORDERS, top: kit.line };
+  const footer = new Footer({
+    children: [table([new TableRow({
+      children: [
+        cell([paragraph(logoBuffer ? [new ImageRun({
+          data: logoBuffer, transformation: fitLogo(logoBuffer, 60), type: "png",
+        })] : [run('')], flat)], { width: 20, borders: footerBorders }),
+        cell([
+          paragraph([small(supplierLine, { bold: true })], { ...flat, ...toLeft }),
+          paragraph([small(contact, { rtl: false })], { ...flat, ...toLeft }),
+        ], { width: 80, borders: footerBorders }),
+      ],
+    })], [2000, 8000])],
+  });
 
   // ── Build Document ──
+  const FONT_FACE = { ascii: tpl.font, cs: tpl.font, eastAsia: tpl.font, hAnsi: tpl.font };
   const doc = new Document({
+    ...(tpl.page ? { background: { color: tpl.page } } : {}),
     numbering: {
       config: [
         {
@@ -1034,7 +681,7 @@ export async function generateDocument(data) {
             {
               level: 0,
               format: LevelFormat.BULLET,
-              text: "\u2022",
+              text: "•",
               alignment: AlignmentType.RIGHT,
               style: {
                 paragraph: {
@@ -1051,8 +698,8 @@ export async function generateDocument(data) {
       default: {
         document: {
           run: {
-            font: FONT_OBJ,
-            size: BODY_SIZE,
+            font: FONT_FACE,
+            size: `${tpl.body}pt`,
             rightToLeft: true,
             language: { value: "he-IL", bidirectional: "he-IL" },
           },

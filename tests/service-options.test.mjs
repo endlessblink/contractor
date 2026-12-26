@@ -49,7 +49,7 @@ test('meta lines about choosing an option are recognised', () => {
 });
 
 test('neither renderer keeps its own copy of the parser', () => {
-  for (const file of ['src/generate-quote.mjs', 'src/render-preview.mjs']) {
+  for (const file of ['src/generate-quote.mjs', 'src/quote-preview.mjs']) {
     const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /line\.match\(\/\^אופציה/, `${file} still parses options itself`);
     assert.match(src, /from ['"]\.\/shared\/doc-skills\/service-options\.mjs['"]/, `${file} must use the shared parser`);
