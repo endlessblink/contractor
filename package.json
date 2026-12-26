@@ -19,6 +19,7 @@
     "build:linux": "node build.mjs --target linux",
     "demo": "node e2e/record-demo.mjs",
     "test:api": "node --test e2e/api-integration.test.mjs",
+    "test:doc-switch": "node --test e2e/doc-switch-isolation.test.mjs",
     "test:ci": "npm test && npm run test:skills && npm run test:api",
     "mcp:setup": "node scripts/install-mcp-config.mjs",
     "mcp:setup:dry-run": "node scripts/install-mcp-config.mjs --dry-run"
