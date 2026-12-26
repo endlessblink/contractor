@@ -10204,7 +10204,7 @@
           prefillForm({
             clientName: '',
             clientCompany: '',
-            docType: 'quote',
+            // No docType: a template fills the open document and never turns a contract into a quote
             projectDescription: tmpl.typicalDeliverables || '',
             serviceDetails: tmpl.typicalDeliverables || '',
             pricingItems: (tmpl.typicalPricing || []).map(p => ({
@@ -10225,6 +10225,8 @@
             paymentSelect.value = tmpl.settings.paymentStructure;
             updateInstallmentsPreview();
           }
+          // Filling from code fires no input event, so save explicitly
+          scheduleFormAutosave();
         }
       }
     });
