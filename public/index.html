@@ -1484,7 +1484,8 @@
     }
 
     .custom-installment-row {
-      display: flex;
+      display: grid;
+      grid-template-columns: 86px 80px 18px minmax(180px, 1fr) auto;
       align-items: center;
       gap: 10px;
     }
@@ -1510,6 +1511,11 @@
       color: var(--text-primary);
     }
 
+    .custom-installment-row input.installment-description {
+      width: 100%;
+      min-width: 0;
+    }
+
     .custom-installment-row input:focus { border-color: var(--input-focus-border); }
 
     .custom-installment-row .pct-suffix {
@@ -1522,6 +1528,16 @@
       font-weight: 600;
       color: var(--accent-text);
       margin-inline-start: 4px;
+    }
+
+    @media (max-width: 720px) {
+      .custom-installment-row {
+        grid-template-columns: 76px 68px 16px minmax(0, 1fr);
+      }
+
+      .custom-installment-row .amount-preview {
+        grid-column: 2 / -1;
+      }
     }
 
     /* Clauses section */
@@ -5358,6 +5374,7 @@
                   <span>צור מסמך חדש</span>
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
                 </button>
+                <button class="dash-action-btn" id="dashImportMd">ייבא הצעה (Markdown / הדבק טקסט)</button>
                 <button class="dash-action-btn" id="dashAddClient">לקוח חדש</button>
                 <button class="dash-action-btn" id="dashAddProject">פרויקט חדש</button>
               </div>
@@ -5816,19 +5833,28 @@
                   <label>תשלום 1</label>
                   <input type="number" id="custom1" name="custom1" value="50" min="0" max="100">
                   <span class="pct-suffix">%</span>
+                  <input class="installment-description" type="text" id="customDescription1" name="customDescription1" value="מקדמה בתחילת עבודה" aria-label="תיאור תשלום 1">
                   <span class="amount-preview" id="customAmt1"></span>
                 </div>
                 <div class="custom-installment-row">
                   <label>תשלום 2</label>
                   <input type="number" id="custom2" name="custom2" value="50" min="0" max="100">
                   <span class="pct-suffix">%</span>
+                  <input class="installment-description" type="text" id="customDescription2" name="customDescription2" value="יתרה במסירת התוצר" aria-label="תיאור תשלום 2">
                   <span class="amount-preview" id="customAmt2"></span>
                 </div>
                 <div class="custom-installment-row">
                   <label>תשלום 3 (אופציונלי)</label>
                   <input type="number" id="custom3" name="custom3" value="0" min="0" max="100">
                   <span class="pct-suffix">%</span>
+                  <input class="installment-description" type="text" id="customDescription3" name="customDescription3" value="" placeholder="תיאור התשלום" aria-label="תיאור תשלום 3">
                   <span class="amount-preview" id="customAmt3"></span>
+                </div>
+              </div>
+              <div class="field-row cols-1" style="margin-top:12px;">
+                <div class="field-group">
+                  <label for="paymentNotes">תנאי תשלום נוספים</label>
+                  <textarea id="paymentNotes" name="paymentNotes" rows="2" placeholder="לדוגמה: שוטף + 30 מקבלת חשבונית"></textarea>
                 </div>
               </div>
             </div>
@@ -6045,8 +6071,8 @@
           <!-- Upload Zone -->
           <div class="kb-upload-zone" id="refUploadZone">
             <div class="kb-upload-zone-icon">&#128196;</div>
-            <div class="kb-upload-zone-text">גרור קבצי עזר לכאן או לחץ להעלאה<br><small>DOCX, PDF</small></div>
-            <input type="file" id="refUploadInput" multiple accept=".docx,.pdf" style="display:none">
+            <div class="kb-upload-zone-text">גרור מסמך לכאן או לחץ להעלאה<br><small>Markdown ליצירת טיוטה, DOCX/PDF ללמידה</small></div>
+            <input type="file" id="refUploadInput" multiple accept=".docx,.pdf,.md" style="display:none">
           </div>
 
           <!-- Reference Documents List -->
@@ -6366,6 +6392,31 @@
       <div class="hub-modal-footer">
         <button class="hub-modal-submit" id="modalProjectSubmit">שמור</button>
         <button class="hub-modal-cancel" data-close-modal="addProjectModal">ביטול</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Import Markdown Quote Modal ── -->
+  <div class="hub-modal-overlay" id="importMdModal" style="display:none">
+    <div class="hub-modal">
+      <div class="hub-modal-header">
+        <h3>ייבוא הצעת מחיר</h3>
+        <button class="hub-modal-close" data-close-modal="importMdModal">&times;</button>
+      </div>
+      <div class="hub-modal-body">
+        <div class="hub-field">
+          <label class="hub-field-label">בחר קובץ Markdown (.md)</label>
+          <input type="file" class="hub-field-input" id="importMdFile" accept=".md" dir="rtl" />
+        </div>
+        <div class="hub-field">
+          <label class="hub-field-label">או הדבק טקסט Markdown</label>
+          <textarea class="hub-field-input" id="importMdText" dir="rtl" rows="10" placeholder="# הצעת מחיר ..." style="resize:vertical;font-family:monospace"></textarea>
+        </div>
+        <div class="doc-error" id="importMdError" style="display:none"></div>
+      </div>
+      <div class="hub-modal-footer">
+        <button class="hub-modal-submit" id="importMdSubmit">צור טיוטה</button>
+        <button class="hub-modal-cancel" data-close-modal="importMdModal">ביטול</button>
       </div>
     </div>
   </div>
@@ -7561,8 +7612,16 @@
           if (data.customInstallments[1] != null) document.getElementById('custom2').value = data.customInstallments[1];
           if (data.customInstallments[2] != null) document.getElementById('custom3').value = data.customInstallments[2];
         }
+        if (data.paymentStructure === 'custom' && Array.isArray(data.paymentInstallments)) {
+          data.paymentInstallments.slice(0, 3).forEach((installment, index) => {
+            const number = index + 1;
+            if (installment.percentage != null) document.getElementById(`custom${number}`).value = installment.percentage;
+            document.getElementById(`customDescription${number}`).value = installment.description || '';
+          });
+        }
         updateInstallmentsPreview();
       }
+      if (data.paymentNotes != null) document.getElementById('paymentNotes').value = data.paymentNotes;
 
       // Timeline & notes
       if (data.timeline) docForm.querySelector('[name="timeline"]').value = data.timeline;
@@ -8659,6 +8718,13 @@
       });
     }
 
+    function getCustomPaymentInstallments(formData) {
+      return [1, 2, 3].map(number => ({
+        percentage: parseFloat(formData.get(`custom${number}`)) || 0,
+        description: (formData.get(`customDescription${number}`) || '').trim() || `תשלום ${number}`,
+      })).filter(item => item.percentage > 0);
+    }
+
     paymentSelect.addEventListener('change', updateInstallmentsPreview);
 
     ['custom1', 'custom2', 'custom3'].forEach(id => {
@@ -8725,13 +8791,10 @@
       } else if (paymentMode === 'three') {
         paymentTerms = { type: 'three', installments: [40, 30, 30] };
       } else {
+        const customPaymentInstallments = getCustomPaymentInstallments(formData);
         paymentTerms = {
           type: 'custom',
-          installments: [
-            parseFloat(formData.get('custom1')) || 0,
-            parseFloat(formData.get('custom2')) || 0,
-            parseFloat(formData.get('custom3')) || 0,
-          ].filter(p => p > 0),
+          installments: customPaymentInstallments,
         };
       }
 
@@ -8745,6 +8808,7 @@
         pricing:            docType === 'cv' ? [] : pricingRows.map(r => ({ desc: r.desc, qty: r.qty, price: r.price, option: r.option || '' })),
         grandTotal:         getGrandTotal(),
         paymentTerms,
+        paymentNotes:       (formData.get('paymentNotes') || '').trim(),
         timeline:           (formData.get('timeline') || '').trim(),
         notes:              (formData.get('notes') || '').trim(),
         documentDate:       formData.get('documentDate') || '',
@@ -9790,6 +9854,8 @@
           parseFloat(formData.get('custom2')) || 0,
           parseFloat(formData.get('custom3')) || 0,
         ],
+        paymentInstallments: getCustomPaymentInstallments(formData),
+        paymentNotes: formData.get('paymentNotes') || '',
         timeline: formData.get('timeline') || '',
         notes: formData.get('notes') || '',
         documentDate: formData.get('documentDate') || '',
@@ -9837,6 +9903,8 @@
         pricingItems,
         paymentStructure: state.paymentStructure,
         customInstallments: state.customInstallments,
+        paymentInstallments: state.paymentInstallments,
+        paymentNotes: state.paymentNotes,
         timeline: state.timeline,
         notes: state.notes,
       });
@@ -10847,8 +10915,36 @@
 
     async function uploadRefFiles(fileList) {
       console.log('[KB-UPLOAD-DEBUG] uploadRefFiles called with', fileList.length, 'files');
+      const files = Array.from(fileList);
+      const markdownFiles = files.filter(file => file.name.toLowerCase().endsWith('.md'));
+      const referenceFiles = files.filter(file => !file.name.toLowerCase().endsWith('.md'));
+
+      for (const file of markdownFiles) {
+        try {
+          analyzeKbStatus.textContent = `מייבא את ${file.name}...`;
+          const importForm = new FormData();
+          importForm.append('file', file);
+          if (currentProjectId) importForm.append('projectId', currentProjectId);
+          const response = await fetch('/api/import-markdown', { method: 'POST', body: importForm });
+          const imported = await response.json();
+          if (!response.ok) throw new Error(imported.error || 'הייבוא נכשל');
+          await loadProjects();
+          await switchProject(imported.projectId);
+          analyzeKbStatus.textContent = imported.warnings?.length
+            ? `הטיוטה נוצרה עם ${imported.warnings.length} הערות לבדיקה`
+            : 'הטיוטה נוצרה ונפתחה לעריכה';
+          document.getElementById('docsModalOverlay')?.classList.remove('visible');
+          if (window._navigate) {
+            window._navigate('document', { projectId: imported.projectId, docType: imported.documentType });
+          }
+        } catch (err) {
+          analyzeKbStatus.textContent = 'שגיאה בייבוא Markdown: ' + (err.message || 'נסה שוב');
+        }
+      }
+
+      if (referenceFiles.length === 0) return;
       const formData = new FormData();
-      for (const file of fileList) { formData.append('files', file); console.log('[KB-UPLOAD-DEBUG] File:', file.name); }
+      for (const file of referenceFiles) { formData.append('files', file); console.log('[KB-UPLOAD-DEBUG] File:', file.name); }
       try {
         analyzeKbStatus.textContent = 'מעלה...';
         console.log('[KB-UPLOAD-DEBUG] Sending to: /api/references/upload');
@@ -13156,6 +13252,58 @@
       openModal('addProjectModal');
       setTimeout(function() { document.getElementById('modalProjectName').focus(); }, 100);
     }
+    function openImportMdModal() {
+      var fileEl = document.getElementById('importMdFile');
+      var textEl = document.getElementById('importMdText');
+      var errEl = document.getElementById('importMdError');
+      if (fileEl) fileEl.value = '';
+      if (textEl) textEl.value = '';
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      openModal('importMdModal');
+      setTimeout(function() { if (textEl) textEl.focus(); }, 100);
+    }
+    async function submitImportMd() {
+      var fileEl = document.getElementById('importMdFile');
+      var textEl = document.getElementById('importMdText');
+      var errEl = document.getElementById('importMdError');
+      var btn = document.getElementById('importMdSubmit');
+      function showErr(msg) { if (errEl) { errEl.textContent = msg; errEl.style.display = 'flex'; } }
+      var file = fileEl && fileEl.files && fileEl.files[0];
+      var text = textEl ? textEl.value.trim() : '';
+      if (!file && !text) { showErr('בחר קובץ Markdown או הדבק טקסט.'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'מייבא...'; }
+      try {
+        var imported;
+        if (file) {
+          var fd = new FormData();
+          fd.append('file', file);
+          var r1 = await fetch('/api/import-markdown', { method: 'POST', body: fd });
+          imported = await r1.json();
+          if (!r1.ok) throw new Error(imported.error || 'הייבוא נכשל');
+        } else {
+          var r2 = await fetch('/api/import-markdown-text', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ markdown: text, filename: 'paste.md' })
+          });
+          imported = await r2.json();
+          if (!r2.ok) throw new Error(imported.error || 'הייבוא נכשל');
+        }
+        closeModal('importMdModal');
+        if (typeof window._switchProject === 'function') await window._switchProject(imported.projectId);
+        if (typeof window._navigate === 'function') {
+          window._navigate('document', { projectId: imported.projectId, docType: imported.documentType });
+        }
+      } catch (err) {
+        showErr('שגיאה בייבוא: ' + (err.message || 'נסה שוב'));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'צור טיוטה'; }
+      }
+    }
+    var dashImportMd = document.getElementById('dashImportMd');
+    if (dashImportMd) dashImportMd.addEventListener('click', function() { openImportMdModal(); });
+    var importMdSubmit = document.getElementById('importMdSubmit');
+    if (importMdSubmit) importMdSubmit.addEventListener('click', function() { submitImportMd(); });
     document.querySelectorAll('.hub-modal-overlay').forEach(function(overlay) {
       overlay.addEventListener('click', function(e) {
         if (e.target === overlay) overlay.style.display = 'none';
@@ -13213,10 +13361,13 @@
     function submitModal(modalId, method, url, body, onSaved) {
       fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
         .then(function(res) {
-          if (res.ok) { closeModal(modalId); onSaved(); return; }
+          if (res.ok) { return res.json().then(function(saved) { closeModal(modalId); onSaved(saved); }); }
           showError(res.status === 409 ? 'כבר קיים לקוח בשם הזה' : 'השמירה נכשלה. נסו שוב.');
         })
         .catch(function() { showError('השמירה נכשלה. ודאו שהאפליקציה פועלת.'); });
+    }
+    async function loadProjectCache() {
+      try { window._allProjects = (await (await fetch('/api/projects')).json()).projects || []; } catch (e) {}
     }
     function refreshCurrentView() {
       if (navState.view === 'clients') renderClientsView();
@@ -13236,7 +13387,21 @@
           email: document.getElementById('modalClientEmail').value.trim(),
           phone: document.getElementById('modalClientPhone').value.trim()
         };
-        submitModal('addClientModal', 'POST', '/api/clients', body, refreshCurrentView);
+        submitModal('addClientModal', 'POST', '/api/clients', body, async function(created) {
+          // A client created while an unlinked document is open belongs to that document.
+          var pid = window._currentProjectId;
+          await loadProjectCache();
+          var open = (window._allProjects || []).find(function(p) { return p.id === pid; });
+          if (open && !open.clientId && navState.view === 'document') {
+            var linked = await fetch('/api/projects/' + encodeURIComponent(pid) + '/assign-client',
+              { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ clientId: created.id }) }).catch(function() { return null; });
+            if (!linked || !linked.ok) showError('הלקוח נוצר, אבל לא קושר למסמך. נסו שוב מתפריט הפרויקט.');
+          }
+          // Refresh caches so the new client and link show immediately.
+          try { window._allClients = (await (await fetch('/api/clients')).json()).clients || []; } catch (e) {}
+          await loadProjectCache();
+          refreshCurrentView();
+        });
       });
     }
     var modalProjectSubmit = document.getElementById('modalProjectSubmit');
