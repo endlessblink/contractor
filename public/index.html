@@ -1121,7 +1121,7 @@
       padding-inline: 20px;
       border-radius: 10px;
       font-size: 0.88rem;
-      z-index: 200;
+      z-index: 1100; /* above the client and project modals (1000) */
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
     }
 
@@ -6578,6 +6578,9 @@
           </div>
 
           <div class="settings-about-actions">
+            <button id="backupDownloadBtn" title="כל הלקוחות, הפרויקטים, המסמכים וההגדרות, כולל מפתח ה-API">הורד גיבוי</button>
+            <button id="backupRestoreBtn">שחזר מגיבוי</button>
+            <input type="file" id="backupRestoreInput" accept=".gz,.tgz" hidden />
             <button onclick="fetch('/api/user-profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupComplete:false})}).then(function(){var s=document.getElementById('settingsOverlay');if(s)s.style.display='none';showOnboarding();})">הצג אשף הגדרה</button>
             <button id="checkUpdateBtn" class="accent-btn" onclick="checkAndInstallUpdate()">בדוק עדכונים</button>
             <button class="danger-btn" onclick="if(confirm('למחוק את כל הנתונים ולהתחיל מחדש?')){fetch('/api/user-profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupComplete:false})});fetch('/api/demo-data',{method:'DELETE'});localStorage.clear();location.reload();}">איפוס נתונים</button>
@@ -11171,6 +11174,28 @@
   }
 
   // ─── Settings Tab Switching ──────────────────────────────────────────
+  // ─── Backup and restore ─────────────────────────────────────────────
+  (function() {
+    const restoreInput = document.getElementById('backupRestoreInput');
+    document.getElementById('backupDownloadBtn').addEventListener('click', () => { window.location.href = '/api/export'; });
+    document.getElementById('backupRestoreBtn').addEventListener('click', () => restoreInput.click());
+    restoreInput.addEventListener('change', async () => {
+      const file = restoreInput.files[0];
+      restoreInput.value = '';
+      if (!file) return;
+      if (!confirm('לשחזר מהגיבוי "' + file.name + '"? הנתונים הנוכחיים יוחלפו, ועותק שלהם יישמר קודם בתיקיית הנתונים.')) return;
+      const formData = new FormData();
+      formData.append('backup', file);
+      try {
+        const res = await fetch('/api/import', { method: 'POST', body: formData });
+        if (res.ok) { window.location.href = '/'; return; }
+        showError(res.status === 400 ? 'הקובץ הזה אינו גיבוי של Contractor. שום דבר לא השתנה.' : 'השחזור נכשל.');
+      } catch {
+        showError('השחזור נכשל. ודאו שהאפליקציה פועלת.');
+      }
+    });
+  })();
+
   function switchSettingsTab(tabName) {
     // Update tab buttons
     document.querySelectorAll('.settings-tab-btn').forEach(function(btn) {

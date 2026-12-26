@@ -19,12 +19,12 @@ import express from 'express';
 import serveStatic from 'serve-static';
 import { fileURLToPath } from 'url';
 import { dirname, join, extname } from 'path';
-import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, existsSync, copyFileSync } from 'fs';
-import { homedir } from 'os';
+import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, existsSync, copyFileSync, cpSync, mkdtempSync } from 'fs';
+import { homedir, tmpdir } from 'os';
 import multer from 'multer';
 import { generateDocument } from './generate-quote.mjs';
 import mammoth from 'mammoth';
-import { exec, execSync } from 'child_process';
+import { exec, execFileSync, execSync } from 'child_process';
 import { createRequire } from 'module';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
 import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
@@ -3199,41 +3199,89 @@ app.delete('/api/document-types/:id', (req, res) => {
 
 // ─── Export/Import (Backup & Restore) ─────────────────────────────────────────
 
-app.get('/api/export', (_req, res) => {
+// An archive holds one data/ folder. Projects, references and the knowledge base may live
+// elsewhere in an old development setup, so they are mapped to and from their real place.
+const BACKUP_FOLDERS = { projects: PROJECTS_DIR, references: REFERENCES_DIR, knowledge: KNOWLEDGE_DIR };
+const SAFETY_BACKUPS_DIR = join(DATA_DIR, 'backups');
+
+function writeBackup(archivePath) {
+  const staging = mkdtempSync(join(tmpdir(), 'contractor-backup-'));
   try {
-    mkdirSync(OUTPUT_DIR, { recursive: true });
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const zipName = `contractor-backup-${timestamp}.tar.gz`;
-    const zipPath = join(OUTPUT_DIR, zipName);
-    const dataDir = join(PROJECT_DIR, 'data');
-    mkdirSync(dataDir, { recursive: true });
-    execSync(`tar -czf "${zipPath}" -C "${PROJECT_DIR}" data/`, { timeout: 30000 });
-    res.download(zipPath, zipName, () => {
-      // Clean up after download
-      try { rmSync(zipPath); } catch {}
-    });
+    const target = join(staging, 'data');
+    cpSync(DATA_DIR, target, { recursive: true, filter: src => src !== SAFETY_BACKUPS_DIR });
+    for (const [name, dir] of Object.entries(BACKUP_FOLDERS)) {
+      if (existsSync(dir)) cpSync(dir, join(target, name), { recursive: true });
+    }
+    execFileSync('tar', ['-czf', archivePath, '-C', staging, 'data'], { timeout: 120000 });
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function containsLink(dir) {
+  return readdirSync(dir, { withFileTypes: true }).some(entry =>
+    entry.isSymbolicLink() || (entry.isDirectory() && containsLink(join(dir, entry.name))));
+}
+
+function backupTimestamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+}
+
+app.get('/api/export', (_req, res) => {
+  const folder = mkdtempSync(join(tmpdir(), 'contractor-export-'));
+  const cleanUp = () => rmSync(folder, { recursive: true, force: true });
+  try {
+    const name = `contractor-backup-${backupTimestamp()}.tar.gz`;
+    writeBackup(join(folder, name));
+    res.download(join(folder, name), name, cleanUp);
   } catch (err) {
+    cleanUp();
+    console.error('Export error:', err);
     res.status(500).json({ error: err.message });
   }
 });
 
 app.post('/api/import', upload.single('backup'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+  const staging = mkdtempSync(join(tmpdir(), 'contractor-restore-'));
   try {
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    const backupPath = req.file.path;
-    // Extract to project dir (overwrites data/ directory)
-    execSync(`tar -xzf "${backupPath}" -C "${PROJECT_DIR}"`, { timeout: 30000 });
-    rmSync(backupPath);
-    // Reload profile, clauses, and clients from restored data
-    userProfile = loadUserProfile();
+    // Unpack aside and check first, so a wrong file changes nothing
     try {
-      const dbRaw = readFileSync(join(KNOWLEDGE_DIR, 'clauses-db.json'), 'utf-8');
-      clausesDb = JSON.parse(dbRaw);
-    } catch {}
-    try { clientsDb = loadClients(); } catch {}
-    res.json({ success: true, message: 'Backup restored successfully' });
+      execFileSync('tar', ['-xzf', req.file.path, '-C', staging], { timeout: 120000, stdio: 'ignore' });
+    } catch {
+      return res.status(400).json({ error: 'The file is not a Contractor backup' });
+    }
+    const restored = join(staging, 'data');
+    if (!existsSync(join(restored, 'user-profile.json'))) {
+      return res.status(400).json({ error: 'The file is not a Contractor backup' });
+    }
+    const badFolder = Object.keys(BACKUP_FOLDERS).some(name =>
+      existsSync(join(restored, name)) && !statSync(join(restored, name)).isDirectory());
+    if (badFolder || containsLink(restored)) {
+      return res.status(400).json({ error: 'The backup has unexpected content and was not restored' });
+    }
+
+    // Keep the current data, so a restore can be undone
+    mkdirSync(SAFETY_BACKUPS_DIR, { recursive: true });
+    const safetyBackup = join(SAFETY_BACKUPS_DIR, `before-restore-${backupTimestamp()}.tar.gz`);
+    writeBackup(safetyBackup);
+
+    for (const entry of readdirSync(restored)) {
+      cpSync(join(restored, entry), BACKUP_FOLDERS[entry] || join(DATA_DIR, entry), { recursive: true, force: true });
+    }
+
+    // Reload what is kept in memory
+    userProfile = loadUserProfile();
+    try { clausesDb = JSON.parse(readFileSync(clausesDbPath, 'utf-8')); } catch {}
+    clientsDb = loadClients();
+    learnedContext = loadLearnedContext();
+    res.json({ success: true, message: 'Backup restored successfully', safetyBackup });
   } catch (err) {
+    console.error('Import error:', err);
     res.status(500).json({ error: err.message });
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+    rmSync(req.file.path, { force: true });
   }
 });
 
