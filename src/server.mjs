@@ -34,11 +34,12 @@ import mammoth from 'mammoth';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
-import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
+import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset, isEffectivelyEmptyClausesDb } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
 import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, loadRuntimeSkills, saveRuntimeSkill, USER_SKILLS_DIR } from './runtime-skills.mjs';
 import { createContractorServices } from './contractor-services.mjs';
 import { runContractorMcpServer } from './mcp-server.mjs';
+import { decodeMultipartFilename, displayRelativePath, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
 
 const require = createRequire(import.meta.url);
 let pdfParser = null;
@@ -107,6 +108,17 @@ if (!existsSync(clausesDbPath)) {
   } else {
     writeFileSync(clausesDbPath, JSON.stringify({ clauses: {}, serviceTemplates: [], paymentPatterns: [], standardTerms: {} }, null, 2), 'utf-8');
   }
+} else if (existsSync(clausesSamplePath)) {
+  // Older installs can carry an empty skeleton, which loads as "no clauses".
+  // Anything with content in it is the user's and stays untouched.
+  try {
+    const sample = JSON.parse(readFileSync(clausesSamplePath, 'utf-8'));
+    const user = JSON.parse(readFileSync(clausesDbPath, 'utf-8'));
+    if (isEffectivelyEmptyClausesDb(user) && !isEffectivelyEmptyClausesDb(sample)) {
+      copyFileSync(clausesSamplePath, clausesDbPath);
+      console.log('Clause database was empty — initialized from sample.');
+    }
+  } catch { /* on any error, leave the user's DB untouched */ }
 }
 
 // ─── Load clause database on startup ─────────────────────────────────────────
@@ -870,8 +882,7 @@ ${existingClauseIds.join(', ')}
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
   filename: (_req, file, cb) => {
-    const ts = Date.now();
-    cb(null, `${ts}_${file.originalname}`);
+    cb(null, `${Date.now()}_${Math.random().toString(36).slice(2)}_${decodeMultipartFilename(file.originalname).split('.').pop() || 'upload'}`);
   },
 });
 
@@ -895,7 +906,7 @@ const dynamicUpload = multer({
       cb(null, dest);
     },
     filename: (_req, file, cb) => {
-      cb(null, `${Date.now()}_${file.originalname}`);
+      cb(null, `${Date.now()}_${Math.random().toString(36).slice(2)}_${decodeMultipartFilename(file.originalname).split('.').pop() || 'upload'}`);
     },
   }),
 });
@@ -1062,19 +1073,24 @@ app.post('/api/references/upload', (req, res, next) => { console.log('[upload-re
 
     const results = [];
     const refsDir = join(DATA_DIR, 'references');
+    const relativePaths = Array.isArray(req.body?.relativePaths)
+      ? req.body.relativePaths
+      : (req.body?.relativePaths ? [req.body.relativePaths] : []);
 
     console.log('[upload-references] Saving to:', refsDir);
-    for (const file of files) {
-      const destPath = join(refsDir, file.originalname);
+    files.forEach((file, index) => {
+      const relativePath = safeRelativeUploadPath(file.originalname, relativePaths[index]);
+      const { path: destPath, relativePath: savedRelativePath } = uniqueUploadDestination(refsDir, relativePath);
       const fileData = readFileSync(file.path);
       writeFileSync(destPath, fileData);
       rmSync(file.path);
-      results.push({ filename: file.originalname, size: file.size });
-      console.log('[upload-references] Saved:', file.originalname, fileData.length, 'bytes');
-    }
+      results.push({ filename: savedRelativePath, size: file.size });
+      console.log('[upload-references] Saved:', savedRelativePath, fileData.length, 'bytes');
+    });
 
     res.json({ success: true, uploaded: results.length, files: results });
   } catch (err) {
+    console.error('[upload-references] Error:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1136,9 +1152,13 @@ app.get('/api/references', (_req, res) => {
           }
           const ext = name.split('.').pop().toLowerCase();
           if (!['docx', 'doc', 'pdf'].includes(ext)) continue;
+          const displayRel = displayRelativePath(relPath ? `${relPath}/${name}` : name);
+          const displayParts = displayRel.split('/');
+          const displayName = displayParts.pop() || name;
           results.push({
-            name,
-            folder: relPath || undefined,
+            name: displayName,
+            folder: displayParts.length ? displayParts.join('/') : undefined,
+            storageName: relPath ? `${relPath}/${name}` : name,
             source,
             size: s.size,
             modified: s.mtime.toISOString(),
@@ -1159,11 +1179,34 @@ app.get('/api/references', (_req, res) => {
 // Delete uploaded reference (only from data/references/)
 app.delete('/api/references/:filename', (req, res) => {
   try {
-    const filename = req.params.filename;
-    if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
-      return res.status(400).json({ error: 'Invalid filename' });
+    const filename = req.query.filename || req.params.filename;
+    const safeName = safeRelativeUploadPath(filename, filename);
+    const directPath = join(DATA_DIR, 'references', safeName);
+    let filePath = directPath;
+    if (!existsSync(filePath)) {
+      const wanted = displayRelativePath(filename);
+      const refsRoot = join(DATA_DIR, 'references');
+      const stack = [{ dir: refsRoot, rel: '' }];
+      while (stack.length > 0) {
+        const { dir, rel } = stack.pop();
+        let entries;
+        try { entries = readdirSync(dir); } catch { continue; }
+        for (const name of entries) {
+          const fullPath = join(dir, name);
+          const relPath = rel ? `${rel}/${name}` : name;
+          try {
+            const stat = statSync(fullPath);
+            if (stat.isDirectory()) {
+              stack.push({ dir: fullPath, rel: relPath });
+            } else if (relPath === filename || displayRelativePath(relPath) === wanted) {
+              filePath = fullPath;
+              break;
+            }
+          } catch { /* skip unreadable */ }
+        }
+        if (filePath !== directPath) break;
+      }
     }
-    const filePath = join(DATA_DIR, 'references', filename);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
     rmSync(filePath);
     res.json({ success: true });
@@ -1278,7 +1321,7 @@ app.post('/api/references/analyze', async (req, res) => {
       id: extractionId,
       createdAt: new Date().toISOString(),
       status: 'pending',
-      sourceFiles: filesToAnalyze.map(f => f.name),
+      sourceFiles: filesToAnalyze.map(f => displayRelativePath(f.name)),
       items: {
         newClauses: (parsed.newClauses || []).map(c => ({ ...c, status: 'pending' })),
         newServiceTemplates: (parsed.newServiceTemplates || []).map(t => ({ ...t, status: 'pending' })),
@@ -1305,6 +1348,18 @@ app.post('/api/references/analyze', async (req, res) => {
 
 // ─── Extraction review endpoints ──────────────────────────────────────────────
 
+function normalizeExtractionSourceFiles(sourceFiles) {
+  const values = Array.isArray(sourceFiles) ? sourceFiles : (sourceFiles ? [sourceFiles] : []);
+  return [...new Set(values.map(displayRelativePath).filter(Boolean))];
+}
+
+function extractionResponse(data) {
+  return {
+    ...data,
+    sourceFiles: normalizeExtractionSourceFiles(data.sourceFiles),
+  };
+}
+
 // List pending extractions
 app.get('/api/extractions', (_req, res) => {
   try {
@@ -1318,7 +1373,7 @@ app.get('/api/extractions', (_req, res) => {
           id: data.id,
           createdAt: data.createdAt,
           status: data.status,
-          sourceFiles: data.sourceFiles,
+          sourceFiles: normalizeExtractionSourceFiles(data.sourceFiles),
           summary: data.summary,
         });
       }
@@ -1338,7 +1393,7 @@ app.get('/api/extractions/:id', (req, res) => {
     const filePath = join(DATA_DIR, 'knowledge', 'pending-extractions', `${id}.json`);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'Extraction not found' });
     const data = JSON.parse(readFileSync(filePath, 'utf-8'));
-    res.json(data);
+    res.json(extractionResponse(data));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2405,11 +2460,28 @@ app.post('/api/upload', dynamicUpload.array('files', 20), (req, res) => {
     if (files.length === 0) {
       return res.status(400).json({ error: 'No files uploaded.' });
     }
+    const projectId = req.query.projectId || req.body?.projectId;
+    let uploadRoot = UPLOADS_DIR;
+    if (projectId) {
+      const projPath = getProjectPath(projectId, 'uploads');
+      if (projPath) uploadRoot = projPath;
+    }
+    const relativePaths = Array.isArray(req.body?.relativePaths)
+      ? req.body.relativePaths
+      : (req.body?.relativePaths ? [req.body.relativePaths] : []);
+    const saved = files.map((file, index) => {
+      const relativePath = safeRelativeUploadPath(file.originalname, relativePaths[index]);
+      const { path: destPath, relativePath: savedRelativePath } = uniqueUploadDestination(uploadRoot, relativePath);
+      const fileData = readFileSync(file.path);
+      writeFileSync(destPath, fileData);
+      rmSync(file.path);
+      return { filename: savedRelativePath, originalName: decodeMultipartFilename(file.originalname), size: file.size };
+    });
 
     res.json({
       success: true,
-      uploaded: files.length,
-      files: files.map(f => ({ filename: f.filename, originalName: f.originalname, size: f.size })),
+      uploaded: saved.length,
+      files: saved,
     });
   } catch (err) {
     console.error('Upload error:', err);
@@ -2619,19 +2691,30 @@ app.get('/api/documents', (req, res) => {
       }
     }
 
-    const generated = readdirSync(outputDir)
-      .filter(f => f.endsWith('.docx') || f.endsWith('.pdf'))
-      .map(name => {
-        const stat = statSync(join(outputDir, name));
-        return { name, size: stat.size, modified: stat.mtime.toISOString() };
-      })
+    function listFilesRecursive(dir, relPath = '') {
+      const results = [];
+      let entries;
+      try { entries = readdirSync(dir); } catch { return results; }
+      for (const name of entries) {
+        const fullPath = join(dir, name);
+        const rel = relPath ? `${relPath}/${name}` : name;
+        try {
+          const stat = statSync(fullPath);
+          if (stat.isDirectory()) {
+            results.push(...listFilesRecursive(fullPath, rel));
+            continue;
+          }
+          results.push({ name: rel, size: stat.size, modified: stat.mtime.toISOString() });
+        } catch { /* skip unreadable */ }
+      }
+      return results;
+    }
+
+    const generated = listFilesRecursive(outputDir)
+      .filter(f => f.name.endsWith('.docx') || f.name.endsWith('.pdf'))
       .sort((a, b) => new Date(b.modified) - new Date(a.modified));
 
-    const uploaded = readdirSync(uploadsDir)
-      .map(name => {
-        const stat = statSync(join(uploadsDir, name));
-        return { name, size: stat.size, modified: stat.mtime.toISOString() };
-      })
+    const uploaded = listFilesRecursive(uploadsDir)
       .sort((a, b) => new Date(b.modified) - new Date(a.modified));
 
     res.json({ generated, uploaded });
@@ -2641,14 +2724,42 @@ app.get('/api/documents', (req, res) => {
   }
 });
 
+app.delete('/api/documents/:folder', (req, res) => {
+  try {
+    const { folder } = req.params;
+    const { projectId } = req.query;
+    const filename = String(req.query.filename || '');
+    if (!['output', 'uploads'].includes(folder)) return res.status(400).json({ error: 'Invalid folder' });
+    if (!filename) return res.status(400).json({ error: 'filename is required' });
+    const safeName = safeRelativeUploadPath(filename, filename);
+
+    let basePath;
+    if (projectId) {
+      basePath = getProjectPath(projectId, folder);
+      if (!basePath) return res.status(400).json({ error: 'Invalid project ID' });
+    } else {
+      basePath = folder === 'output' ? OUTPUT_DIR : UPLOADS_DIR;
+    }
+
+    const filePath = join(basePath, safeName);
+    if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
+    rmSync(filePath);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ─── New endpoint: GET /api/download/:folder/:filename ────────────────────────
 
 app.get('/api/download/:folder/:filename', (req, res) => {
   try {
-    const { folder, filename } = req.params;
+    const { folder, filename: requested } = req.params;
+    const filename = requested.split('/').pop();
     const { projectId } = req.query;
 
-    if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+    // Files from an uploaded folder are listed as "folder/file"
+    if (requested.split('/').includes('..') || requested.startsWith('/') || requested.includes('\\')) {
       return res.status(400).json({ error: 'Invalid filename' });
     }
 
@@ -2668,7 +2779,7 @@ app.get('/api/download/:folder/:filename', (req, res) => {
       return res.status(400).json({ error: 'Invalid folder' });
     }
 
-    const filePath = join(basePath, filename);
+    const filePath = join(basePath, requested);
     try {
       statSync(filePath);
     } catch {

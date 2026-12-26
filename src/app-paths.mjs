@@ -1,6 +1,6 @@
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, copyFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, copyFileSync, writeFileSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -23,6 +23,42 @@ export const USER_DATA_DIR = process.env.CONTRACTOR_DATA_DIR || (IS_PKG
   ? join(homedir(), '.contractor')
   : join(APP_DIR, 'data'));
 
+export function isEffectivelyEmptyClausesDb(db) {
+  if (!db || typeof db !== 'object') return false;
+  const clauses = db.clauses && typeof db.clauses === 'object' ? db.clauses : {};
+  const clauseCount = Object.values(clauses).reduce((sum, cat) => (
+    sum + (Array.isArray(cat?.clauses) ? cat.clauses.length : 0)
+  ), 0);
+  const templateCount = Array.isArray(db.serviceTemplates) ? db.serviceTemplates.length : 0;
+  const paymentPatternCount = Array.isArray(db.paymentPatterns) ? db.paymentPatterns.length : 0;
+  const standardTermCount = db.standardTerms && typeof db.standardTerms === 'object'
+    ? Object.keys(db.standardTerms).length
+    : 0;
+
+  return clauseCount === 0
+    && templateCount === 0
+    && paymentPatternCount === 0
+    && standardTermCount === 0;
+}
+
+function seedFileIfMissingOrEmpty({ src, dest, emptyCheck }) {
+  if (!existsSync(dest)) {
+    copyFileSync(src, dest);
+    return true;
+  }
+
+  if (emptyCheck) {
+    const current = JSON.parse(readFileSync(dest, 'utf-8'));
+    const seeded = JSON.parse(readFileSync(src, 'utf-8'));
+    if (emptyCheck(current) && !emptyCheck(seeded)) {
+      copyFileSync(src, dest);
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function initUserDataDir() {
   const dirs = ['knowledge', 'output', 'uploads', 'projects', 'references', 'skills'];
   for (const d of dirs) mkdirSync(join(USER_DATA_DIR, d), { recursive: true });
@@ -31,6 +67,7 @@ export function initUserDataDir() {
     {
       src: join(SNAPSHOT_DIR, 'knowledge', 'clauses-db.sample.json'),
       dest: join(USER_DATA_DIR, 'knowledge', 'clauses-db.json'),
+      emptyCheck: isEffectivelyEmptyClausesDb,
     },
     {
       src: join(SNAPSHOT_DIR, 'data', 'user-profile.example.json'),
@@ -46,10 +83,10 @@ export function initUserDataDir() {
     },
   ];
 
-  for (const { src, dest } of seeds) {
-    if (!existsSync(dest)) {
+  for (const { src, dest, emptyCheck } of seeds) {
+    if (!existsSync(dest) || emptyCheck) {
       try {
-        copyFileSync(src, dest);
+        seedFileIfMissingOrEmpty({ src, dest, emptyCheck });
       } catch {
         if (dest.endsWith('user-profile.json')) {
           writeFileSync(dest, JSON.stringify({

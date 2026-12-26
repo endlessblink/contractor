@@ -2625,7 +2625,15 @@
     .extraction-panel { background: var(--panel-bg); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
     .extraction-panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
     .extraction-panel-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
-    .extraction-panel-actions { display: flex; gap: 6px; }
+    .extraction-panel-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .extraction-summary { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .extraction-summary-line { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+    .extraction-summary-strong { color: var(--text-primary); font-weight: 700; }
+    .extraction-source-list { margin: 8px 0 0; padding: 8px 18px; border-top: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; line-height: 1.6; max-height: 160px; overflow: auto; }
+    .extraction-source-list.collapsed { display: none; }
+    .extraction-review-toggle { background: var(--elevated-bg); color: var(--text-secondary); border: 1px solid var(--border); padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-family: inherit; }
+    .extraction-review-toggle:hover { color: var(--accent-text); border-color: var(--accent-border); }
+    .extraction-items.collapsed { display: none; }
     .extraction-item { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 8px; transition: opacity 0.2s; }
     .extraction-item-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
     .extraction-item-category { font-size: 11px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -6072,7 +6080,12 @@
           <div class="kb-upload-zone" id="refUploadZone">
             <div class="kb-upload-zone-icon">&#128196;</div>
             <div class="kb-upload-zone-text">גרור מסמך לכאן או לחץ להעלאה<br><small>Markdown ליצירת טיוטה, DOCX/PDF ללמידה</small></div>
+            <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
+              <button type="button" class="upload-btn-trigger" id="refChooseFilesBtn">בחר קבצים</button>
+              <button type="button" class="upload-btn-trigger" id="refChooseFolderBtn">בחר תיקייה</button>
+            </div>
             <input type="file" id="refUploadInput" multiple accept=".docx,.pdf,.md" style="display:none">
+            <input type="file" id="refFolderInput" webkitdirectory style="display:none">
           </div>
 
           <!-- Reference Documents List -->
@@ -8992,6 +9005,11 @@
             הורד
           </a>` : '';
 
+        const deleteBtn = !options.isReference ? `
+          <button type="button" class="file-download-btn file-delete-btn" data-folder="${escapeAttr(folder)}" data-filename="${escapeAttr(file.name)}" title="מחק">
+            &#128465; מחק
+          </button>` : '';
+
         const folderBadge = options.isReference
           ? `<span style="font-size:0.7rem;color:var(--text-muted);margin-inline-start:6px;">${escapeHtml(file.folder)}</span>`
           : '';
@@ -9008,6 +9026,7 @@
           <div class="file-actions">
             ${analyzeBtn}
             ${downloadBtn}
+            ${deleteBtn}
           </div>
         `;
 
@@ -9015,6 +9034,23 @@
         const btn = card.querySelector('.file-analyze-btn');
         if (btn) {
           btn.addEventListener('click', () => analyzeDocument(btn));
+        }
+        const deleteFileBtn = card.querySelector('.file-delete-btn');
+        if (deleteFileBtn) {
+          deleteFileBtn.addEventListener('click', async () => {
+            const filename = deleteFileBtn.dataset.filename;
+            const fileFolder = deleteFileBtn.dataset.folder;
+            if (!confirm(`למחוק את ${filename}?`)) return;
+            const params = new URLSearchParams({ filename });
+            if (currentProjectId) params.set('projectId', currentProjectId);
+            const response = await fetch(`/api/documents/${encodeURIComponent(fileFolder)}?${params.toString()}`, { method: 'DELETE' });
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({}));
+              alert('שגיאה במחיקה: ' + (err.error || response.status));
+              return;
+            }
+            loadDocuments();
+          });
         }
 
         container.appendChild(card);
@@ -9064,13 +9100,15 @@
     });
 
     async function uploadFiles(files) {
-      console.log('[UPLOAD-DEBUG] uploadFiles called with', files.length, 'files');
-      console.log('[UPLOAD-DEBUG] Sending to: /api/references/upload');
-      uploadStatus.textContent = `מעלה ${files.length} קבצ${files.length > 1 ? 'ים' : ''}...`;
+      uploadStatus.textContent = files.length === 1 ? 'מעלה קובץ אחד...' : `מעלה ${files.length} קבצים...`;
       uploadStatus.className = 'upload-status';
 
       const formData = new FormData();
-      Array.from(files).forEach(f => { formData.append('files', f); console.log('[UPLOAD-DEBUG] File:', f.name, f.size, 'bytes'); });
+      Array.from(files).forEach(f => {
+        const relativePath = f.webkitRelativePath || f.name;
+        formData.append('files', f, relativePath);
+        formData.append('relativePaths', relativePath);
+      });
 
       try {
         const response = await fetch('/api/references/upload', {
@@ -9078,23 +9116,21 @@
           body: formData,
         });
 
-        console.log('[UPLOAD-DEBUG] Response status:', response.status, response.url);
-
         if (!response.ok) {
           const err = await response.json().catch(() => ({}));
           throw new Error(err.error || `Error ${response.status}`);
         }
 
         const result = await response.json();
-        console.log('[UPLOAD-DEBUG] Result:', JSON.stringify(result));
         const count  = result.uploaded || files.length;
-        uploadStatus.textContent = `${count} קבצ${count > 1 ? 'ים' : ''} הועל${count > 1 ? 'ו' : ''} בהצלחה!`;
+        uploadStatus.textContent = count === 1 ? 'קובץ אחד הועלה בהצלחה!' : `${count} קבצים הועלו בהצלחה!`;
         uploadStatus.className = 'upload-status success';
         fileInput.value = '';
+        if (folderInput) folderInput.value = '';
         loadDocuments();
 
       } catch (err) {
-        console.error('[UPLOAD-DEBUG] Upload error:', err);
+        console.error('Upload error:', err);
         uploadStatus.textContent = 'שגיאה בהעלאה: ' + (err.message || 'נסה שוב');
         uploadStatus.className = 'upload-status error';
       }
@@ -10702,11 +10738,15 @@
     // Override uploadFiles to include projectId
     const _origUploadFiles = uploadFiles;
     window.uploadFilesProjectAware = async function(files) {
-      uploadStatus.textContent = `מעלה ${files.length} קבצ${files.length > 1 ? 'ים' : ''}...`;
+      uploadStatus.textContent = files.length === 1 ? 'מעלה קובץ אחד...' : `מעלה ${files.length} קבצים...`;
       uploadStatus.className = 'upload-status';
 
       const formData = new FormData();
-      Array.from(files).forEach(f => formData.append('files', f));
+      Array.from(files).forEach(f => {
+        const relativePath = f.webkitRelativePath || f.name;
+        formData.append('files', f, relativePath);
+        formData.append('relativePaths', relativePath);
+      });
 
       const projectParam = currentProjectId ? `?projectId=${encodeURIComponent(currentProjectId)}` : '';
 
@@ -10723,9 +10763,10 @@
 
         const result = await response.json();
         const count = result.uploaded || files.length;
-        uploadStatus.textContent = `${count} קבצ${count > 1 ? 'ים' : ''} הועל${count > 1 ? 'ו' : ''} בהצלחה!`;
+        uploadStatus.textContent = count === 1 ? 'קובץ אחד הועלה בהצלחה!' : `${count} קבצים הועלו בהצלחה!`;
         uploadStatus.className = 'upload-status success';
         fileInput.value = '';
+        if (folderInput) folderInput.value = '';
         loadDocuments();
       } catch (err) {
         console.error('Upload error:', err);
@@ -10828,6 +10869,11 @@
             הורד
           </a>` : '';
 
+        const deleteBtn = !options.isReference ? `
+          <button type="button" class="file-download-btn file-delete-btn" data-folder="${escapeAttr(folder)}" data-filename="${escapeAttr(file.name)}" title="מחק">
+            &#128465; מחק
+          </button>` : '';
+
         const folderBadge = options.isReference
           ? `<span style="font-size:0.7rem;color:var(--text-muted);margin-inline-start:6px;">${escapeHtml(file.folder)}</span>`
           : '';
@@ -10844,12 +10890,30 @@
           <div class="file-actions">
             ${analyzeBtn}
             ${downloadBtn}
+            ${deleteBtn}
           </div>
         `;
 
         const btn = card.querySelector('.file-analyze-btn');
         if (btn) {
           btn.addEventListener('click', () => analyzeDocument(btn));
+        }
+        const deleteFileBtn = card.querySelector('.file-delete-btn');
+        if (deleteFileBtn) {
+          deleteFileBtn.addEventListener('click', async () => {
+            const filename = deleteFileBtn.dataset.filename;
+            const fileFolder = deleteFileBtn.dataset.folder;
+            if (!confirm(`למחוק את ${filename}?`)) return;
+            const params = new URLSearchParams({ filename });
+            if (currentProjectId) params.set('projectId', currentProjectId);
+            const response = await fetch(`/api/documents/${encodeURIComponent(fileFolder)}?${params.toString()}`, { method: 'DELETE' });
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({}));
+              alert('שגיאה במחיקה: ' + (err.error || response.status));
+              return;
+            }
+            loadDocuments();
+          });
         }
 
         container.appendChild(card);
@@ -10892,6 +10956,9 @@
   (function() {
     const refUploadZone    = document.getElementById('refUploadZone');
     const refUploadInput   = document.getElementById('refUploadInput');
+    const refFolderInput   = document.getElementById('refFolderInput');
+    const refChooseFilesBtn = document.getElementById('refChooseFilesBtn');
+    const refChooseFolderBtn = document.getElementById('refChooseFolderBtn');
     const refList          = document.getElementById('refList');
     const analyzeKbBtn     = document.getElementById('analyzeKbBtn');
     const analyzeKbStatus  = document.getElementById('analyzeKbStatus');
@@ -10901,7 +10968,18 @@
     if (!refUploadZone) return; // guard — section not present
 
     // ── Upload ──
-    refUploadZone.addEventListener('click', () => refUploadInput.click());
+    refUploadZone.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      refUploadInput.click();
+    });
+    if (refChooseFilesBtn) refChooseFilesBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      refUploadInput.click();
+    });
+    if (refChooseFolderBtn && refFolderInput) refChooseFolderBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      refFolderInput.click();
+    });
     refUploadZone.addEventListener('dragover', (e) => { e.preventDefault(); refUploadZone.classList.add('dragover'); });
     refUploadZone.addEventListener('dragleave', () => refUploadZone.classList.remove('dragover'));
     refUploadZone.addEventListener('drop', (e) => {
@@ -10912,12 +10990,22 @@
     refUploadInput.addEventListener('change', () => {
       if (refUploadInput.files.length) uploadRefFiles(refUploadInput.files);
     });
+    if (refFolderInput) {
+      refFolderInput.addEventListener('change', () => {
+        if (refFolderInput.files.length) uploadRefFiles(refFolderInput.files);
+      });
+    }
 
     async function uploadRefFiles(fileList) {
-      console.log('[KB-UPLOAD-DEBUG] uploadRefFiles called with', fileList.length, 'files');
       const files = Array.from(fileList);
-      const markdownFiles = files.filter(file => file.name.toLowerCase().endsWith('.md'));
-      const referenceFiles = files.filter(file => !file.name.toLowerCase().endsWith('.md'));
+      // A chosen folder brings everything in it: learn from its documents, but
+      // don't turn every README inside it into a draft.
+      const markdownFiles = files.filter(file => /\.md$/i.test(file.name) && !file.webkitRelativePath);
+      const referenceFiles = files.filter(file => /\.(docx?|pdf)$/i.test(file.name));
+      if (markdownFiles.length === 0 && referenceFiles.length === 0) {
+        analyzeKbStatus.textContent = 'לא נמצאו קבצים מתאימים';
+        return;
+      }
 
       for (const file of markdownFiles) {
         try {
@@ -10944,22 +11032,25 @@
 
       if (referenceFiles.length === 0) return;
       const formData = new FormData();
-      for (const file of referenceFiles) { formData.append('files', file); console.log('[KB-UPLOAD-DEBUG] File:', file.name); }
+      for (const file of referenceFiles) {
+        const relativePath = file.webkitRelativePath || file.name;
+        formData.append('files', file, relativePath);
+        formData.append('relativePaths', relativePath);
+      }
       try {
         analyzeKbStatus.textContent = 'מעלה...';
-        console.log('[KB-UPLOAD-DEBUG] Sending to: /api/references/upload');
         const res = await fetch('/api/references/upload', { method: 'POST', body: formData });
-        console.log('[KB-UPLOAD-DEBUG] Response:', res.status, res.url);
         const data = await res.json();
-        console.log('[KB-UPLOAD-DEBUG] Data:', JSON.stringify(data));
         if (data.success) {
-          analyzeKbStatus.textContent = `הועלו ${data.uploaded} קבצים`;
+          analyzeKbStatus.textContent = data.uploaded === 1 ? 'הועלה קובץ אחד' : `הועלו ${data.uploaded} קבצים`;
+          refUploadInput.value = '';
+          if (refFolderInput) refFolderInput.value = '';
           loadKbReferences();
         } else {
           analyzeKbStatus.textContent = 'שגיאה: ' + (data.error || '');
         }
       } catch (err) {
-        console.error('[KB-UPLOAD-DEBUG] Error:', err);
+        console.error('Upload error:', err);
         analyzeKbStatus.textContent = 'שגיאה בהעלאה';
       }
     }
@@ -10983,11 +11074,12 @@
           const div = document.createElement('div');
           div.className = 'ref-item';
           const sizeKB = ref.size ? Math.round(ref.size / 1024) : '?';
-          const sourceLabel = ref.source === 'uploaded' ? '' : `(${ref.folder || 'קיים'})`;
+          const refPath = ref.folder ? `${ref.folder}/${ref.name}` : ref.name;
+          const sourceLabel = ref.folder ? ref.folder : '';
           div.innerHTML = `
-            <span class="ref-item-name">${escapeHtml(ref.name)}</span>
+            <span class="ref-item-name">${escapeHtml(refPath)}</span>
             <span class="ref-item-meta">${sizeKB}KB ${sourceLabel}</span>
-            ${ref.source === 'uploaded' ? `<div class="ref-item-actions"><button class="ref-item-btn delete" data-name="${escapeAttr(ref.name)}" title="מחק">&#128465;</button></div>` : ''}
+            ${ref.source === 'uploaded' ? `<div class="ref-item-actions"><button class="ref-item-btn delete" data-name="${escapeAttr(refPath)}" title="מחק">&#128465;</button></div>` : ''}
           `;
           refList.appendChild(div);
         }
@@ -10998,7 +11090,8 @@
             const name = btn.dataset.name;
             if (!confirm(`למחוק את ${name}?`)) return;
             try {
-              await fetch(`/api/references/${encodeURIComponent(name)}`, { method: 'DELETE' });
+              const params = new URLSearchParams({ filename: name });
+              await fetch(`/api/references/file?${params.toString()}`, { method: 'DELETE' });
               loadKbReferences();
             } catch { /* ignore */ }
           });
@@ -11047,6 +11140,18 @@
       projectTermination:     'סיום הפרויקט',
     };
 
+    function decodeLegacyFilename(name) {
+      const raw = String(name || '');
+      if (!/[ÃÂ×Ø]/.test(raw)) return raw;
+      try {
+        const bytes = new Uint8Array(Array.from(raw, ch => ch.charCodeAt(0) & 0xff));
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        return decoded && !decoded.includes('\uFFFD') ? decoded : raw;
+      } catch {
+        return raw;
+      }
+    }
+
     function renderExtractionPanel(extraction) {
       const panel = document.createElement('div');
       panel.className = 'extraction-panel';
@@ -11055,17 +11160,37 @@
       const clauses = (extraction.items && extraction.items.newClauses) ? extraction.items.newClauses : [];
       const pendingClauses = clauses.filter(c => c.status !== 'approved' && c.status !== 'rejected');
 
-      const sourceFiles = Array.isArray(extraction.sourceFiles) ? extraction.sourceFiles.join(', ') : (extraction.sourceFiles || '');
+      const sourceFileList = (Array.isArray(extraction.sourceFiles) ? extraction.sourceFiles : (extraction.sourceFiles ? [extraction.sourceFiles] : []))
+        .map(decodeLegacyFilename)
+        .filter(Boolean)
+        .filter((name, index, list) => list.indexOf(name) === index);
+      const sourceFileItems = sourceFileList
+        .map(name => `<li>${escapeHtml(name)}</li>`)
+        .join('');
+      const categoryCounts = pendingClauses.reduce((acc, clause) => {
+        const key = CATEGORY_NAMES[clause.category] || clause.category || 'ללא קטגוריה';
+        acc[key] = (acc[key] || 0) + 1;
+        return acc;
+      }, {});
+      const categorySummary = Object.entries(categoryCounts)
+        .map(([name, count]) => `${name} (${count})`)
+        .join(' · ') || 'לא נמצאו קטגוריות';
 
       panel.innerHTML = `
         <div class="extraction-panel-header">
-          <div class="extraction-panel-title">&#128269; ניתוח: ${escapeHtml(sourceFiles)} — ${pendingClauses.length} סעיפים</div>
+          <div class="extraction-panel-title">&#128269; נמצאו ${pendingClauses.length} סעיפים חדשים</div>
           <div class="extraction-panel-actions">
-            <button class="analyze-bar-btn" style="font-size:12px;padding:4px 10px" data-action="approve-all" data-id="${escapeAttr(extraction.id)}">אשר הכל</button>
-            <button class="extraction-dismiss-btn" style="padding:4px 10px;border-radius:6px;font-size:12px;cursor:pointer;border:1px solid var(--border)" data-action="reject-all" data-id="${escapeAttr(extraction.id)}">דחה הכל</button>
+            <button class="analyze-bar-btn" style="font-size:12px;padding:6px 12px" data-action="approve-all" data-id="${escapeAttr(extraction.id)}">אשר הכל והוסף למאגר</button>
+            <button class="extraction-dismiss-btn" style="padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer;border:1px solid var(--border)" data-action="reject-all" data-id="${escapeAttr(extraction.id)}">דחה הכל</button>
           </div>
         </div>
-        <div class="extraction-items" data-extraction-id="${escapeAttr(extraction.id)}"></div>
+        <div class="extraction-summary">
+          <div class="extraction-summary-line"><span class="extraction-summary-strong">מסמכים:</span> ${sourceFileList.length || 0} מסמכים נותחו</div>
+          <div class="extraction-summary-line"><span class="extraction-summary-strong">קטגוריות:</span> ${escapeHtml(categorySummary)}</div>
+          ${sourceFileList.length ? `<button type="button" class="extraction-review-toggle" data-action="toggle-sources" aria-expanded="false">הצג מסמכים</button><ul class="extraction-source-list collapsed">${sourceFileItems}</ul>` : ''}
+        </div>
+        <button type="button" class="extraction-review-toggle" data-action="toggle-review" aria-expanded="false">פתח לבדיקה פרטנית</button>
+        <div class="extraction-items collapsed" data-extraction-id="${escapeAttr(extraction.id)}"></div>
       `;
 
       const itemsContainer = panel.querySelector('.extraction-items');
@@ -11102,10 +11227,24 @@
         if (action === 'approve-all') {
           await approveKbExtraction(extractionId, null);
           panel.querySelectorAll('.extraction-item').forEach(el => el.classList.add('approved'));
-          analyzeKbStatus.textContent = 'כל הסעיפים אושרו';
+          panel.querySelector('.extraction-items')?.classList.add('collapsed');
+          panel.querySelector('.extraction-review-toggle')?.setAttribute('aria-expanded', 'false');
+          analyzeKbStatus.textContent = 'כל הסעיפים אושרו ונוספו למאגר';
         } else if (action === 'reject-all') {
           await rejectKbExtraction(extractionId, null);
           panel.querySelectorAll('.extraction-item').forEach(el => el.classList.add('rejected'));
+          panel.querySelector('.extraction-items')?.classList.add('collapsed');
+          analyzeKbStatus.textContent = 'כל הסעיפים נדחו';
+        } else if (action === 'toggle-review') {
+          const items = panel.querySelector('.extraction-items');
+          const isCollapsed = items.classList.toggle('collapsed');
+          btn.setAttribute('aria-expanded', String(!isCollapsed));
+          btn.textContent = isCollapsed ? 'פתח לבדיקה פרטנית' : 'סגור בדיקה פרטנית';
+        } else if (action === 'toggle-sources') {
+          const sources = panel.querySelector('.extraction-source-list');
+          const isCollapsed = sources.classList.toggle('collapsed');
+          btn.setAttribute('aria-expanded', String(!isCollapsed));
+          btn.textContent = isCollapsed ? 'הצג מסמכים' : 'הסתר מסמכים';
         } else if (btn.classList.contains('extraction-approve') && clauseId) {
           await approveKbExtraction(extractionId, [clauseId]);
           btn.closest('.extraction-item').classList.add('approved');
