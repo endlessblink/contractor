@@ -26,6 +26,7 @@ import { generateDocument } from './generate-quote.mjs';
 import mammoth from 'mammoth';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
+import { validateForm } from './shared/form-validation.mjs';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
 import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
@@ -637,6 +638,7 @@ ${langNote}
 - שדה ריק = מחרוזת ריקה
 - הוסף FORM_DATA רק כשיש מידע מספיק
 - projectDescription: כותרת קצרה בלבד (עד 10 מילים)
+- notes = הערות **ספציפיות לפרויקט בלבד** (למשל: גישה לשרת הלקוח, תלות בספק צד-שלישי, הנחה חד-פעמית). **לא** תנאים משפטיים — אלה מגיעים מהסעיפים המובנים.
 - שדות טקסט (notes, serviceDetails, timeline): הפרד פריטים ב-\\n
 - JSON לא תקין יידחה אוטומטית
 
@@ -697,10 +699,15 @@ FORM_DATA מחליף את כל הטופס. FORM_UPDATE מתקן רק את מה �
 
 לאחר הניתוח, מלא את הטופס באמצעות FORM_DATA.
 
+## מקור האמת לתנאים
+- **הסעיפים המובנים (מאגר הסעיפים) הם מקור האמת היחיד לכל תוכן משפטי/תנאים** — מע"מ, תוקף הצעה, תנאי תשלום, מקדמה, חשבונית, אחריות, קניין רוחני, ביטול וכו'.
+- שדה "הערות כלליות" (notes) שמור **אך ורק** להערות ספציפיות לפרויקט.
+- **לעולם אל תחזור על תוכן של סעיף בהערות ואל תסתור אותו.** אם תוכן שייך לסעיף — אל תכתוב אותו ב-notes. המערכת תסיר אוטומטית הערות שחוזרות על סעיפים.
+
 ## חשוב
 - **לעולם אל תדבר בגוף ראשון רבים ("אנחנו מציעים", "אנו שמחים").** אתה עוזר — לא כותב המסמך.
 - **לעולם אל תכתוב מסמך מלא בצ'אט.** הטופס + המערכת יוצרים את ה-DOCX.
-- **אל תוסיף משפטי שיווק/נימוסין** כמו "אשמח להתאים", "נשמח לעמוד לרשותכם", "בואו נדבר". הערות צריכות להיות עובדתיות בלבד (תוקף, מע"מ, תנאים טכניים).
+- **אל תוסיף משפטי שיווק/נימוסין** כמו "אשמח להתאים", "נשמח לעמוד לרשותכם", "בואו נדבר". הערות צריכות להיות עובדתיות וספציפיות לפרויקט בלבד — **לא** חזרה על תנאים שכבר מופיעים בסעיפים (תוקף, מע"מ, תשלום).
 - כשאתה בודק טופס (בעקבות "בדוק טופס"), דווח על בעיות **וגם** כלול בלוק FORM_UPDATE עם כל התיקונים. המשתמש יוכל ללחוץ "החל תיקונים" ישירות מהצ'אט.
 - **עברית תקינה בלבד.** בדוק כל טקסט בעברית לפני שליחה — ללא שגיאות כתיב, דקדוק, או ניסוח לא טבעי. פנה ללקוח בלשון זכר (ללקוח, עבורך) אלא אם צוין אחרת.
 - **כשמזכיר סעיפים בצ'אט, תמיד כתוב בעברית** — לא IDs באנגלית. למשל: "סעיף מקדמה 45%" ולא "payment-advance-45percent". ה-IDs הם פנימיים — המשתמש לא צריך לראות אותם. השתמש ב-IDs רק בבלוקים טכניים (FORM_UPDATE, FORM_DATA).
@@ -2947,6 +2954,22 @@ ${clauseList.join('\n')}
     res.json({ recommendations });
   } catch (err) {
     console.error('[recommend-clauses] error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Deterministic form validation (approve-time checks, no LLM) ──────────────
+
+app.post('/api/validate-form', (req, res) => {
+  try {
+    const { formContext } = req.body || {};
+    if (!clausesDb || !clausesDb.clauses) {
+      return res.json({ errors: [], warnings: [] });
+    }
+    const result = validateForm(formContext || {}, clausesDb);
+    res.json(result);
+  } catch (err) {
+    console.error('[validate-form] error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
