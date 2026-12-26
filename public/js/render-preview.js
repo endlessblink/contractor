@@ -313,6 +313,10 @@ var DocPreview = (() => {
     }
     return result;
   }
+  function getCategoryTexts(resolved, categoryKey) {
+    if (!resolved || !resolved[categoryKey]) return [];
+    return resolved[categoryKey].map((c) => c.text).filter(Boolean);
+  }
 
   // src/shared/form-validation.mjs
   function normalizeText(s) {
@@ -414,8 +418,12 @@ var DocPreview = (() => {
   var OPTION_LINE_RE = /^אופציה\s*(\d+)\s*[–—\-:]\s*(.*)/;
   var OPTION_PREFIX_RE2 = /^אופציה\s*\d+\s*[–—\-:]\s*/;
   var DETAIL_BULLET_RE = /^[•\-]\s*/;
+  var ANY_BULLET_RE = /^[•‣⁃◦•·‣\-–—]\s*/;
   var SENTENCE_SPLIT_RE = /(?<=\.)\s+/;
   var OPTION_META_RE = /אופציו?ת.*לבחירה|יש לבחור/i;
+  function stripBullet(text) {
+    return text.replace(ANY_BULLET_RE, "").trim();
+  }
   function isOptionMetaLine(line) {
     return OPTION_META_RE.test(line);
   }
@@ -450,11 +458,317 @@ var DocPreview = (() => {
     return { options, plainLines };
   }
 
-  // src/render-preview.mjs
-  function formatPrice(n) {
-    return (typeof n === "number" ? n : 0).toLocaleString("he-IL") + " \u20AA";
+  // src/shared/doc-templates.mjs
+  var DEFAULT_DOC_TEMPLATE = "standard";
+  var DOC_TEMPLATES = [
+    {
+      key: "standard",
+      name: "\u05E1\u05D8\u05E0\u05D3\u05E8\u05D8\u05D9",
+      description: "\u05DE\u05D0\u05D5\u05D6\u05DF, \u05DB\u05D5\u05EA\u05E8\u05D5\u05EA \u05E2\u05DD \u05E4\u05E1 \u05E6\u05D3.",
+      accent: "0F6674",
+      ink: "1A1D23",
+      muted: "6B7280",
+      soft: "F1F7F8",
+      line: "E5E7EB",
+      page: null,
+      font: "Heebo",
+      body: 10.5,
+      title: 20,
+      heading: 11.5,
+      before: 240,
+      after: 100,
+      headingStyle: "bar",
+      tableStyle: "rules",
+      partiesStyle: "panel",
+      numbered: false,
+      legalInQuotes: true
+    },
+    {
+      key: "clear",
+      name: "\u05D1\u05D4\u05D9\u05E8",
+      description: "\u05E7\u05E6\u05E8 \u05D5\u05E6\u05E4\u05D5\u05E3. \u05D1\u05D4\u05E6\u05E2\u05EA \u05DE\u05D7\u05D9\u05E8, \u05D1\u05DC\u05D9 \u05E1\u05E2\u05D9\u05E4\u05D9\u05DD \u05DE\u05E9\u05E4\u05D8\u05D9\u05D9\u05DD.",
+      accent: "2563EB",
+      ink: "1F2937",
+      muted: "6B7280",
+      soft: "F3F6FD",
+      line: "E5E7EB",
+      page: null,
+      font: "Heebo",
+      body: 10.5,
+      title: 20,
+      heading: 10.5,
+      before: 150,
+      after: 70,
+      headingStyle: "plain",
+      tableStyle: "striped",
+      partiesStyle: "plain",
+      numbered: false,
+      legalInQuotes: false
+    },
+    {
+      key: "professional",
+      name: "\u05DE\u05E7\u05E6\u05D5\u05E2\u05D9",
+      description: "\u05DB\u05D5\u05EA\u05E8\u05D5\u05EA \u05E2\u05DC \u05E8\u05E7\u05E2 \u05DB\u05D7\u05D5\u05DC, \u05D8\u05D1\u05DC\u05D0\u05D5\u05EA \u05E2\u05DD \u05DE\u05E1\u05D2\u05E8\u05EA \u05DE\u05DC\u05D0\u05D4.",
+      accent: "1E3A5F",
+      ink: "1A1D23",
+      muted: "5B6575",
+      soft: "EEF4FA",
+      line: "C9D3DE",
+      page: null,
+      font: "Heebo",
+      body: 10.5,
+      title: 20,
+      heading: 11.5,
+      before: 240,
+      after: 120,
+      headingStyle: "band",
+      band: "D6E4F0",
+      tableStyle: "grid",
+      partiesStyle: "grid",
+      numbered: false,
+      legalInQuotes: true
+    },
+    {
+      key: "creative",
+      name: "\u05D9\u05E6\u05D9\u05E8\u05EA\u05D9",
+      description: "\u05E8\u05D2\u05D5\u05E2 \u05D5\u05D0\u05D5\u05D5\u05E8\u05D9\u05E8\u05D9, \u05D8\u05D1\u05DC\u05D4 \u05D1\u05DC\u05D9 \u05E7\u05D5\u05D5\u05D9\u05DD.",
+      accent: "C0614B",
+      ink: "2B2622",
+      muted: "756B63",
+      soft: "FAFAF8",
+      line: "E4DDD6",
+      page: "FAFAF8",
+      font: "Heebo Light",
+      body: 10.5,
+      title: 25,
+      heading: 13.5,
+      before: 330,
+      after: 120,
+      headingStyle: "dash",
+      tableStyle: "open",
+      partiesStyle: "plain",
+      numbered: false,
+      legalInQuotes: true
+    },
+    {
+      key: "legal",
+      name: "\u05DE\u05E9\u05E4\u05D8\u05D9",
+      description: "\u05D1\u05DC\u05D9 \u05E6\u05D1\u05E2, \u05E1\u05E2\u05D9\u05E4\u05D9\u05DD \u05DE\u05DE\u05D5\u05E1\u05E4\u05E8\u05D9\u05DD \u05D5\u05D7\u05EA\u05D9\u05DE\u05D4 \u05E8\u05E9\u05DE\u05D9\u05EA.",
+      accent: "111111",
+      ink: "111111",
+      muted: "444444",
+      soft: "FFFFFF",
+      line: "888888",
+      page: null,
+      font: "Heebo",
+      body: 10,
+      title: 19,
+      heading: 10.5,
+      before: 140,
+      after: 60,
+      headingStyle: "numbered",
+      tableStyle: "grid",
+      partiesStyle: "plain",
+      numbered: true,
+      legalInQuotes: true
+    }
+  ];
+  function resolveDocTemplate(...keys) {
+    for (const key of keys) {
+      const found = DOC_TEMPLATES.find((t) => t.key === key);
+      if (found) return found;
+    }
+    return DOC_TEMPLATES.find((t) => t.key === DEFAULT_DOC_TEMPLATE);
   }
-  function esc(str) {
+  function showsClauseSection(template, documentType, categoryKey) {
+    return template.legalInQuotes || documentType !== "quote" || categoryKey === "generalTerms";
+  }
+  var CLAUSE_SECTIONS = [
+    { key: "clientObligations", title: "\u05D4\u05EA\u05D7\u05D9\u05D9\u05D1\u05D5\u05D9\u05D5\u05EA \u05D4\u05DC\u05E7\u05D5\u05D7" },
+    { key: "earlyTermination", title: "\u05D4\u05E4\u05E1\u05E7\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05DE\u05D5\u05E7\u05D3\u05DE\u05EA" },
+    { key: "revisions", title: "\u05EA\u05D9\u05E7\u05D5\u05E0\u05D9\u05DD \u05D5\u05D4\u05E2\u05E8\u05D5\u05EA" },
+    { key: "deliveryProcess", title: "\u05EA\u05D4\u05DC\u05D9\u05DA \u05E1\u05D9\u05D5\u05DD \u05D5\u05DE\u05E1\u05D9\u05E8\u05D4" },
+    { key: "intellectualProperty", title: "\u05E7\u05E0\u05D9\u05D9\u05DF \u05E8\u05D5\u05D7\u05E0\u05D9, \u05E8\u05D9\u05E9\u05D5\u05D9 \u05D5\u05D0\u05D7\u05E8\u05D9\u05D5\u05EA" },
+    { key: "aiDisclaimers", title: "\u05D4\u05E6\u05D4\u05E8\u05D5\u05EA \u05DC\u05E7\u05D5\u05D7 (AI \u05D2\u05E0\u05E8\u05D8\u05D9\u05D1\u05D9)" },
+    { key: "warrantyAndCompletion", title: '\u05D4\u05D2\u05D3\u05E8\u05EA "\u05E1\u05D9\u05D5\u05DD" \u05D5\u05EA\u05E7\u05D5\u05E4\u05EA \u05D0\u05D7\u05E8\u05D9\u05D5\u05EA' },
+    { key: "commercialResponsibility", title: "\u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05DC\u05E9\u05D9\u05DE\u05D5\u05E9 \u05DE\u05E1\u05D7\u05E8\u05D9" },
+    { key: "confidentiality", title: "\u05E1\u05D5\u05D3\u05D9\u05D5\u05EA" },
+    { key: "projectTermination", title: "\u05E1\u05D9\u05D5\u05DD \u05D4\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8" },
+    { key: "generalTerms", title: "\u05EA\u05E0\u05D0\u05D9\u05DD \u05DB\u05DC\u05DC\u05D9\u05D9\u05DD" }
+  ];
+  function formatDocDate(value) {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+    if (iso) return `${Number(iso[3])}.${Number(iso[2])}.${iso[1]}`;
+    if (value) return String(value);
+    const now = /* @__PURE__ */ new Date();
+    return `${now.getDate()}.${now.getMonth() + 1}.${now.getFullYear()}`;
+  }
+
+  // src/quote-preview.mjs
+  var esc = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  var formatPrice = (n) => (typeof n === "number" ? n : 0).toLocaleString("he-IL") + " \u20AA";
+  var sumItems = (items) => items.reduce((sum, i) => sum + (i.quantity || 1) * (i.unitPrice || 0), 0);
+  var linesOf = (text) => String(text || "").split("\n").filter((l) => l.trim());
+  function templateCss(t) {
+    const heading = {
+      bar: "border-inline-start:3px solid var(--accent);padding-inline-start:8px;",
+      band: `background:#${t.band};padding:4px 10px;`,
+      numbered: "text-decoration:underline;",
+      dash: "font-weight:400;",
+      plain: ""
+    }[t.headingStyle];
+    const table = {
+      rules: ".doc-table th,.doc-table td{border-bottom:1px solid var(--line)} .doc-table thead th{background:var(--soft);color:var(--accent)}",
+      grid: `.doc-table th,.doc-table td{border:1px solid var(--line)} .doc-table thead th{background:${t.band ? "#" + t.band : "transparent"};color:var(--accent)}`,
+      striped: ".doc-table thead th{color:var(--muted);border-bottom:1px solid var(--line)} .doc-table tbody tr:nth-child(odd) td{background:var(--soft)}",
+      open: ".doc-table thead th,.doc-table td.quiet{color:var(--muted)} .doc-table tfoot td{border-top:1px solid var(--line)}"
+    }[t.tableStyle];
+    const parties = {
+      panel: "padding:12px 14px;",
+      grid: "background:var(--soft);border:1px solid var(--line);padding:10px;text-align:center;",
+      plain: ""
+    }[t.partiesStyle];
+    const light = t.font === "Heebo Light";
+    return `<style>
+.doc-preview{--accent:#${t.accent};--ink:#${t.ink};--muted:#${t.muted};--soft:#${t.soft};--line:#${t.line};
+  font-family:'Heebo',Arial,sans-serif;font-weight:${light ? 300 : 400};font-size:${t.body}pt;line-height:1.6;color:var(--ink);
+  background:#${t.page || "FFFFFF"};max-width:210mm;min-height:297mm;margin:0 auto;padding:20mm 23mm;box-sizing:border-box;box-shadow:0 1px 6px rgba(0,0,0,.1)}
+.doc-preview p,.doc-preview ul{margin:0}
+.doc-header{${t.numbered ? "text-align:center;" : ""}padding-bottom:10px;margin-bottom:14px;${t.headingStyle === "dash" ? "" : `border-bottom:${{ clear: 2, professional: 3 }[t.key] || 1}px solid ${t.key === "standard" ? "var(--line)" : "var(--accent)"};`}}
+.doc-title{margin:0;font-size:${t.title}pt;line-height:1.25;font-weight:${light ? 300 : 700};color:var(--accent)}
+.doc-date,.doc-party small,.doc-sig-label,.doc-footer{color:var(--muted);font-size:9pt}
+.doc-section{margin-top:${Math.round(t.before / 15)}px}
+.doc-section-header{font-size:${t.heading}pt;font-weight:700;color:var(--accent);margin:0 0 ${Math.round(t.after / 15)}px;${heading}}
+.doc-parties{display:grid;${t.partiesStyle === "panel" ? "background:var(--soft);border-radius:8px;" : ""}grid-template-columns:1fr 1fr;gap:${t.partiesStyle === "plain" ? "24px" : "0"}}
+.doc-party{${parties}} .doc-party p:nth-of-type(1){font-weight:${light ? 500 : 700}}
+.doc-list{padding-inline-start:20px;list-style:${t.numbered ? "none" : "disc"}} .doc-list.numbered{padding:0} .doc-list li{margin-bottom:3px}
+.doc-table{width:100%;border-collapse:collapse;margin-bottom:6px} .doc-table th,.doc-table td{padding:6px 8px;text-align:start;vertical-align:top}
+.doc-table thead th,.doc-table tfoot td{font-weight:${light ? 500 : 700}}
+${table}
+.doc-party+.doc-party{${t.partiesStyle === "grid" ? "border-inline-start:0;" : ""}} 
+.doc-option-label{font-weight:700;margin:12px 0 6px !important}
+.doc-payments{display:flex;margin-bottom:8px} .doc-payments>div{flex:1;border:1px solid var(--line);padding:8px 12px} .doc-payments>div+div{border-inline-start:0} .doc-payments span{color:var(--muted)}
+.doc-signature,.doc-approval{margin-top:28px;break-inside:avoid;text-align:center} .doc-signature-title{font-weight:700}
+.doc-sig-row{display:flex;gap:40px;margin-top:34px} .doc-sig-row>div{flex:1} .doc-sig-line{border-bottom:1px solid var(--muted);margin:0 15% 6px}
+.doc-footer{margin-top:28px;padding-top:8px;border-top:1px solid var(--line);text-align:end}
+</style>`;
+  }
+  function renderQuotePreview(data, clausesDb) {
+    const {
+      clientName = "",
+      clientCompany = "",
+      documentType = "quote",
+      projectDescription = "",
+      serviceDetails = "",
+      pricingItems = [],
+      paymentTerms = { type: "two", installments: [] },
+      timeline = "",
+      generalNotes = "",
+      serviceType = "",
+      selectedClauses = null,
+      clauseEdits = {},
+      userProfile = {}
+    } = data;
+    const t = resolveDocTemplate(data.docTemplate, userProfile.docTemplate);
+    const resolved = resolveClauses(clausesDb, {
+      documentType,
+      serviceType,
+      selectedClauses,
+      clauseEdits,
+      language: userProfile.language || "he"
+    });
+    const clauseTexts = (key) => getCategoryTexts(resolved, key);
+    let section = 0;
+    let clause = 0;
+    const head = (title) => {
+      section += 1;
+      clause = 0;
+      const lead = t.numbered ? `${section}. ` : t.headingStyle === "dash" ? "\u2014 " : "";
+      return `<h2 class="doc-section-header">${lead}${esc(title)}</h2>`;
+    };
+    const list = (lines) => lines.length === 0 ? "" : `<ul class="doc-list doc-dash-list${t.numbered ? " numbered" : ""}">${lines.map((l) => {
+      clause += 1;
+      return `<li>${t.numbered ? `${section}.${clause} ` : ""}${esc(stripBullet(l))}</li>`;
+    }).join("")}</ul>`;
+    const parts = [templateCss(t), `<div class="doc-preview" data-doc-template="${t.key}" dir="rtl">`];
+    const add = (title, build) => {
+      const heading = head(title);
+      parts.push(`<div class="doc-section">${heading}${build()}</div>`);
+    };
+    const titles = { quote: "\u05D4\u05E6\u05E2\u05EA \u05DE\u05D7\u05D9\u05E8", contract: "\u05D7\u05D5\u05D6\u05D4 \u05E2\u05D1\u05D5\u05D3\u05D4", workOrder: "\u05D4\u05D6\u05DE\u05E0\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4" };
+    const supplierLine = [userProfile.name || userProfile.nameEn, userProfile.title].filter(Boolean).join(" \xB7 ");
+    parts.push(`<header class="doc-header"><h1 class="doc-title">${titles[documentType] || titles.quote}</h1><p class="doc-date">${esc([`\u05EA\u05D0\u05E8\u05D9\u05DA ${formatDocDate(data.date || data.documentDate)}`, supplierLine].filter(Boolean).join(" \xB7 "))}</p></header>`);
+    const party = (label, lines) => `<div class="doc-party"><small>${label}</small>${lines.filter(Boolean).map((l) => `<p><bdi>${esc(l)}</bdi></p>`).join("")}</div>`;
+    const parties = `<div class="doc-parties">${party("\u05DE\u05D0\u05EA", [userProfile.nameEn || userProfile.name, userProfile.company, userProfile.title, userProfile.email])}${party("\u05DC\u05DB\u05D1\u05D5\u05D3", [clientName, clientCompany])}</div>`;
+    if (t.numbered) add("\u05D4\u05E6\u05D3\u05D3\u05D9\u05DD", () => parties);
+    else parts.push(parties);
+    if (projectDescription) {
+      const lines = linesOf(projectDescription);
+      add("\u05EA\u05D9\u05D0\u05D5\u05E8 \u05D4\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8", () => t.numbered && lines.length > 1 ? list(lines) : lines.map((l) => `<p class="doc-paragraph">${esc(l)}</p>`).join(""));
+    }
+    if (serviceDetails) {
+      add("\u05E4\u05D9\u05E8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA", () => {
+        const { options, plainLines } = parseServiceDetails(serviceDetails);
+        const lines = plainLines.filter((l) => !(options.length > 0 && isOptionMetaLine(l)));
+        const html = lines.map((l) => t.numbered || /^[•-]/.test(l) ? list([l]) : `<p class="doc-paragraph">${esc(l)}</p>`).join("");
+        if (options.length === 0) return html;
+        return `${html}<table class="doc-table doc-options-table"><thead><tr><th style="width:20%">\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4</th><th>\u05E4\u05D9\u05E8\u05D5\u05D8</th></tr></thead><tbody>${options.map((o) => `<tr><td><b>${esc(o.label)}</b></td><td>${o.title ? `<b>${esc(o.title)}</b>` : ""}${o.details.length ? `<ul class="doc-list" style="list-style:disc">${o.details.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : ""}</td></tr>`).join("")}</tbody></table>`;
+      });
+    }
+    const pricingTable = (items) => `<table class="doc-table doc-pricing-table">
+<thead><tr><th style="width:45%">\u05E4\u05D9\u05E8\u05D5\u05D8</th><th style="width:15%">\u05DB\u05DE\u05D5\u05EA</th><th style="width:20%">\u05DE\u05D7\u05D9\u05E8 \u05DC\u05D9\u05D7\u05D9\u05D3\u05D4</th><th style="width:20%">\u05E1\u05D4"\u05DB</th></tr></thead>
+<tbody>${items.map((i) => `<tr><td>${esc(i.description)}</td><td class="quiet">${esc(i.quantity || 1)}</td><td class="quiet">${formatPrice(i.unitPrice)}</td><td>${formatPrice((i.quantity || 1) * (i.unitPrice || 0))}</td></tr>`).join("")}</tbody>
+<tfoot><tr><td colspan="3">\u05E1\u05D4"\u05DB \u05DC\u05E4\u05E0\u05D9 \u05DE\u05E2"\u05DE</td><td>${formatPrice(sumItems(items))}</td></tr></tfoot></table>`;
+    const optionOf = (i) => i.option != null ? String(i.option).trim() : "";
+    const shared = pricingItems.filter((i) => !optionOf(i));
+    const groups = {};
+    for (const i of pricingItems) if (optionOf(i)) (groups[optionOf(i)] ||= []).push(i);
+    const optionKeys = Object.keys(groups);
+    if (pricingItems.length > 0) {
+      add("\u05E2\u05DC\u05D5\u05EA", () => optionKeys.length === 0 ? pricingTable(pricingItems) : (shared.length ? pricingTable(shared) : "") + optionKeys.map((key) => {
+        const first = groups[key][0]?.description;
+        return `<p class="doc-option-label">${esc(`\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${key}${first ? ` \u2014 ${first}` : ""}`)}</p>${pricingTable([...shared, ...groups[key]])}`;
+      }).join(""));
+    }
+    if (timeline) add("\u05DC\u05D5\u05D7\u05D5\u05EA \u05D6\u05DE\u05E0\u05D9\u05DD", () => list(linesOf(timeline)));
+    if (paymentTerms?.installments?.length > 0) {
+      add("\u05EA\u05DE\u05D5\u05E8\u05D4 \u05D5\u05EA\u05E0\u05D0\u05D9 \u05EA\u05E9\u05DC\u05D5\u05DD", () => {
+        const installs = paymentTerms.installments;
+        const totals = optionKeys.length ? optionKeys.map((key) => ({ label: `\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${key}`, total: sumItems(groups[key]) + sumItems(shared) })) : [{ label: null, total: sumItems(pricingItems) }];
+        const cards = totals.map(({ label, total }) => {
+          const amount = (i) => total > 0 ? `${formatPrice(Math.round(total * i.percentage / 100))} + \u05DE\u05E2"\u05DE` : "";
+          const title = label && totals.length > 1 ? `<p class="doc-option-label">${esc(label)}</p>` : "";
+          if (t.numbered) return title + list(installs.map((i) => `${i.percentage}% \u2013 ${i.description}${amount(i) ? ` \u05D1\u05E1\u05DA \u05E9\u05DC ${amount(i)}` : ""}`));
+          return `${title}<div class="doc-payments">${installs.map((i) => `<div><b>${esc(i.percentage)}%</b> ${esc(i.description)}${amount(i) ? `<br><span>${amount(i)}</span>` : ""}</div>`).join("")}</div>`;
+        }).join("");
+        const invoice = selectedClauses?.includes("payment-invoice") ? [] : ["\u05DC\u05D0\u05D7\u05E8 \u05E7\u05D1\u05DC\u05EA \u05D4\u05EA\u05E9\u05DC\u05D5\u05DD \u05D4\u05DE\u05DC\u05D0 \u05EA\u05D9\u05E9\u05DC\u05D7 \u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05EA \u05DE\u05E1."];
+        return cards + list([...clauseTexts("paymentTerms"), ...invoice]);
+      });
+    }
+    let notes = linesOf(generalNotes);
+    if (notes.length === 1 && notes[0].includes(". ")) {
+      notes = notes[0].split(/\.\s+/).filter((l) => l.trim()).map((l) => l.endsWith(".") ? l : l + ".");
+    }
+    if (notes.length > 0) add("\u05D4\u05E2\u05E8\u05D5\u05EA \u05DB\u05DC\u05DC\u05D9\u05D5\u05EA", () => list(notes));
+    for (const { key, title } of CLAUSE_SECTIONS) {
+      const texts = showsClauseSection(t, documentType, key) ? clauseTexts(key) : [];
+      if (texts.length > 0) add(title, () => list(texts));
+    }
+    const signRow = (labels) => `<div class="doc-sig-row">${labels.map((l) => `<div><div class="doc-sig-line"></div><div class="doc-sig-label">${l}</div></div>`).join("")}</div>`;
+    if (t.numbered) parts.push(`<div class="doc-section">${head("\u05D7\u05EA\u05D9\u05DE\u05D5\u05EA")}</div>`);
+    if (data._sectionFlags?.showSignature) {
+      const binding = selectedClauses?.includes("general-signature-binding") ? "" : '<p class="doc-signature-title">\u05D7\u05EA\u05D9\u05DE\u05D4 \u05E2\u05DC \u05DE\u05E1\u05DE\u05DA \u05D6\u05D4 \u05DE\u05D4\u05D5\u05D5\u05D4 \u05D0\u05D9\u05E9\u05D5\u05E8 \u05D5\u05D4\u05EA\u05D7\u05D9\u05D9\u05D1\u05D5\u05EA \u05DC\u05DB\u05DC \u05D4\u05E8\u05E9\u05D5\u05DD \u05DC\u05E2\u05D9\u05DC</p>';
+      parts.push(`<div class="doc-signature">${binding}${signRow(["\u05E9\u05DD \u05D4\u05DC\u05E7\u05D5\u05D7", "\u05D7\u05EA\u05D9\u05DE\u05D4 \u05D5\u05D7\u05D5\u05EA\u05DE\u05EA", "\u05EA\u05D0\u05E8\u05D9\u05DA"])}${signRow(["\u05E9\u05DD \u05DE\u05D1\u05E6\u05E2 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4", "\u05D7\u05EA\u05D9\u05DE\u05D4 \u05D5\u05D7\u05D5\u05EA\u05DE\u05EA", "\u05EA\u05D0\u05E8\u05D9\u05DA"])}</div>`);
+    } else {
+      parts.push(`<div class="doc-approval">${signRow(["\u05D4\u05DC\u05E7\u05D5\u05D7", "\u05D4\u05E1\u05E4\u05E7"])}</div>`);
+    }
+    const contact = [userProfile.email, userProfile.website, userProfile.phone].filter(Boolean).join(" | ");
+    parts.push(`<div class="doc-footer"><b>${esc(supplierLine)}</b><br><bdi dir="ltr">${esc(contact)}</bdi></div>`, "</div>");
+    return parts.join("\n");
+  }
+
+  // src/render-preview.mjs
+  function esc2(str) {
     if (!str) return "";
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
@@ -471,25 +785,6 @@ var DocPreview = (() => {
     if (notes.length > 0) sections.push({ title: "\u05DE\u05D9\u05D3\u05E2 \u05E0\u05D5\u05E1\u05E3", items: notes });
     return sections;
   }
-  function makeClauseGetter({ clausesDb, documentType, selectedClauses, clauseEdits, relevantClauseIds, language }) {
-    return function getClauseTexts(categoryKey) {
-      if (!clausesDb || !clausesDb.clauses || !clausesDb.clauses[categoryKey]) return [];
-      const docTypeKey = documentType === "quote" ? "quote" : documentType === "contract" ? "contract" : documentType === "cv" ? "cv" : "workOrder";
-      return clausesDb.clauses[categoryKey].clauses.filter((c) => {
-        if (!c.appliesTo.includes(docTypeKey)) return false;
-        if (selectedClauses && Array.isArray(selectedClauses) && selectedClauses.length > 0) {
-          return selectedClauses.includes(c.id);
-        }
-        if (relevantClauseIds) {
-          return relevantClauseIds.has(c.id) || c.required;
-        }
-        return true;
-      }).map((c) => {
-        const text = clauseEdits && clauseEdits[c.id] || c.text;
-        return typeof text === "object" ? text[language] || text.he || text.en || "" : text;
-      });
-    };
-  }
   var PREVIEW_CSS = `
 <style>
 .doc-preview {
@@ -505,137 +800,9 @@ var DocPreview = (() => {
   line-height: 1.6;
   box-sizing: border-box;
 }
-.doc-date {
-  margin: 0 0 4px 0;
-  font-size: 11pt;
-}
-.doc-title {
-  text-align: center;
-  font-size: 22pt;
-  font-weight: 700;
-  margin: 0 0 4px 0;
-}
-.doc-subtitle {
-  text-align: center;
-  font-size: 13pt;
-  margin: 0 0 20px 0;
-}
-.doc-from-to {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 12px;
-}
-.doc-from-to td {
-  background: #D6E4F0;
-  padding: 6px 10px;
-  border: 1px solid #9BB7D6;
-  width: 50%;
-}
-.doc-section {
-  margin-bottom: 8px;
-}
-.doc-section-header {
-  background: #D6E4F0;
-  border-top: 1px solid #9BB7D6;
-  border-bottom: 1px solid #9BB7D6;
-  padding: 4px 8px;
-  font-size: 14pt;
-  font-weight: 700;
-  margin: 18px 0 10px 0;
-}
-.doc-bullets {
-  margin: 0 20px 0 0;
-  padding: 0 20px 0 0;
-  list-style: disc;
-}
-.doc-bullets li {
-  margin-bottom: 4px;
-}
-.doc-dash-list {
-  margin: 0 20px 0 0;
-  padding: 0 20px 0 0;
-  list-style: '\\2022  ';
-}
-.doc-dash-list li {
-  margin-bottom: 4px;
-  text-align: justify;
-}
-.doc-pricing-table,
-.doc-payment-table,
-.doc-options-table {
-  width: 100%;
-  border-collapse: collapse;
-  margin-bottom: 8px;
-}
-.doc-pricing-table th,
-.doc-pricing-table td,
-.doc-payment-table th,
-.doc-payment-table td,
-.doc-options-table th,
-.doc-options-table td {
-  border: 1px solid #BFBFBF;
-  padding: 5px 8px;
-}
-.doc-pricing-table thead th,
-.doc-options-table thead th {
-  background: #D6E4F0;
-  font-weight: 700;
-}
-.doc-pricing-table tfoot td {
-  font-weight: 700;
-  background: #D6E4F0;
-}
-.doc-option-label {
-  font-weight: 700;
-  font-size: 12pt;
-  margin: 12px 0 6px 0;
-}
 .doc-paragraph {
   margin: 0 0 6px 0;
   text-align: justify;
-}
-.doc-signature {
-  margin-top: 30px;
-  text-align: center;
-}
-.doc-signature-title {
-  font-weight: 700;
-  font-size: 11pt;
-  margin-bottom: 20px;
-}
-.doc-sig-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-.doc-sig-table td {
-  text-align: center;
-  padding: 8px;
-  border: none;
-  width: 33%;
-}
-.doc-sig-line {
-  border-bottom: 1px solid #333;
-  display: inline-block;
-  width: 80%;
-  margin-bottom: 4px;
-}
-.doc-sig-label {
-  font-size: 10pt;
-  color: #555;
-}
-.doc-footer {
-  margin-top: 30px;
-  padding-top: 8px;
-  border-top: 1px solid #BFBFBF;
-  font-size: 9pt;
-  color: #555;
-}
-.doc-footer-info p {
-  margin: 0;
-  text-align: left;
-}
-.doc-footer-info .footer-name {
-  font-weight: 700;
 }
 .cv-header {
   text-align: center;
@@ -695,32 +862,32 @@ var DocPreview = (() => {
     const contactParts = [phone, email, website, ...links.map((link) => link.url ? `${link.label || ""}: ${link.url}`.trim() : link.label).filter(Boolean)];
     const parts = [PREVIEW_CSS, '<div class="doc-preview" dir="rtl">'];
     parts.push('<header class="cv-header">');
-    parts.push(`<h1 class="cv-name">${esc(fullName)}</h1>`);
-    if (headline || location) parts.push(`<p class="cv-headline">${esc([headline, location].filter(Boolean).join(" \xB7 "))}</p>`);
-    if (contactParts.length > 0) parts.push(`<p class="cv-contact">${contactParts.map(esc).join(" \xB7 ")}</p>`);
+    parts.push(`<h1 class="cv-name">${esc2(fullName)}</h1>`);
+    if (headline || location) parts.push(`<p class="cv-headline">${esc2([headline, location].filter(Boolean).join(" \xB7 "))}</p>`);
+    if (contactParts.length > 0) parts.push(`<p class="cv-contact">${contactParts.map(esc2).join(" \xB7 ")}</p>`);
     parts.push("</header>");
     if (profile) {
       parts.push("<section>");
       parts.push('<h2 class="cv-section-title">\u05E4\u05E8\u05D5\u05E4\u05D9\u05DC</h2>');
-      parts.push(`<p class="doc-paragraph">${esc(profile)}</p>`);
+      parts.push(`<p class="doc-paragraph">${esc2(profile)}</p>`);
       parts.push("</section>");
     }
     for (const section of [...sections, ...fallbackSections]) {
       if (!section || !section.title) continue;
       parts.push("<section>");
-      parts.push(`<h2 class="cv-section-title">${esc(section.title)}</h2>`);
+      parts.push(`<h2 class="cv-section-title">${esc2(section.title)}</h2>`);
       for (const item of normalizeArray(section.items)) {
         if (typeof item === "string") {
-          parts.push(`<ul class="cv-list"><li>${esc(item)}</li></ul>`);
+          parts.push(`<ul class="cv-list"><li>${esc2(item)}</li></ul>`);
           continue;
         }
         const role = [item.title, item.organization].filter(Boolean).join(" \u2014 ");
         const roleLine = item.dates || item.date ? `${role}   ${item.dates || item.date}` : role;
-        if (roleLine) parts.push(`<p class="cv-role">${esc(roleLine)}</p>`);
+        if (roleLine) parts.push(`<p class="cv-role">${esc2(roleLine)}</p>`);
         const bullets = normalizeArray(item.bullets || item.details || item.description);
         if (bullets.length > 0) {
           parts.push('<ul class="cv-list">');
-          bullets.forEach((bullet) => parts.push(`<li>${esc(bullet)}</li>`));
+          bullets.forEach((bullet) => parts.push(`<li>${esc2(bullet)}</li>`));
           parts.push("</ul>");
         }
       }
@@ -731,11 +898,11 @@ var DocPreview = (() => {
       parts.push('<section><h2 class="cv-section-title">\u05DB\u05D9\u05E9\u05D5\u05E8\u05D9\u05DD \u05D5\u05DB\u05DC\u05D9\u05DD</h2><ul class="cv-list">');
       for (const skillGroup of skills2) {
         if (typeof skillGroup === "string") {
-          parts.push(`<li>${esc(skillGroup)}</li>`);
+          parts.push(`<li>${esc2(skillGroup)}</li>`);
         } else {
           const items = normalizeArray(skillGroup.items).join(", ");
           const line = [skillGroup.category, items].filter(Boolean).join(" \u2014 ");
-          if (line) parts.push(`<li>${esc(line)}</li>`);
+          if (line) parts.push(`<li>${esc2(line)}</li>`);
         }
       }
       parts.push("</ul></section>");
@@ -743,7 +910,7 @@ var DocPreview = (() => {
     const languages = normalizeArray(cv.languages);
     if (languages.length > 0) {
       parts.push('<section><h2 class="cv-section-title">\u05E9\u05E4\u05D5\u05EA</h2><ul class="cv-list">');
-      languages.forEach((language) => parts.push(`<li>${esc(language)}</li>`));
+      languages.forEach((language) => parts.push(`<li>${esc2(language)}</li>`));
       parts.push("</ul></section>");
     }
     parts.push("</div>");
@@ -752,266 +919,8 @@ var DocPreview = (() => {
   function renderPreviewHTML(data, options = {}) {
     if (options.clausesDb) data._clausesDb = options.clausesDb;
     processDocData(data);
-    const {
-      clientName = "",
-      clientCompany = "",
-      documentType = "quote",
-      projectDescription = "",
-      serviceDetails = "",
-      pricingItems = [],
-      paymentTerms = { type: "two", installments: [] },
-      timeline = "",
-      generalNotes = "",
-      date = null,
-      serviceType = "",
-      selectedClauses = null,
-      clauseEdits = {},
-      userProfile = {}
-    } = data;
-    const language = userProfile.language || "he";
-    if (documentType === "cv") {
-      return renderCvPreviewHTML(data);
-    }
-    const clausesDb = options.clausesDb || null;
-    let relevantClauseIds = null;
-    if (serviceType && clausesDb && clausesDb.serviceTemplates) {
-      const template = clausesDb.serviceTemplates.find((t) => t.type === serviceType);
-      if (template && template.relevantClauses) {
-        relevantClauseIds = new Set(template.relevantClauses);
-      }
-    }
-    const getClauseTexts = makeClauseGetter({ clausesDb, documentType, selectedClauses, clauseEdits, relevantClauseIds, language });
-    const today = date || (/* @__PURE__ */ new Date()).toLocaleDateString("he-IL", { day: "numeric", month: "numeric", year: "2-digit" });
-    const titleMap = { quote: "\u05D4\u05E6\u05E2\u05EA \u05DE\u05D7\u05D9\u05E8", contract: "\u05D7\u05D5\u05D6\u05D4 \u05E2\u05D1\u05D5\u05D3\u05D4", workOrder: "\u05D4\u05D6\u05DE\u05E0\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4", cv: "\u05E7\u05D5\u05E8\u05D5\u05EA \u05D7\u05D9\u05D9\u05DD" };
-    const docTitle = titleMap[documentType] || "\u05D4\u05E6\u05E2\u05EA \u05DE\u05D7\u05D9\u05E8";
-    const hasOptions = pricingItems.some((item) => item.option != null && String(item.option).trim() !== "");
-    let sharedItems = [];
-    let optionGroups = {};
-    if (hasOptions) {
-      for (const item of pricingItems) {
-        const opt = item.option != null ? String(item.option).trim() : "";
-        if (opt === "") {
-          sharedItems.push(item);
-        } else {
-          if (!optionGroups[opt]) optionGroups[opt] = [];
-          optionGroups[opt].push(item);
-        }
-      }
-    }
-    const totalBeforeVat = hasOptions ? 0 : pricingItems.reduce((sum, item) => sum + (item.quantity || 1) * (item.unitPrice || 0), 0);
-    const parts = [];
-    parts.push(PREVIEW_CSS);
-    parts.push('<div class="doc-preview" dir="rtl">');
-    parts.push(`<p class="doc-date">\u05EA\u05D0\u05E8\u05D9\u05DA ${esc(today)}</p>`);
-    parts.push(`<h1 class="doc-title">${esc(docTitle)} &ndash;</h1>`);
-    if (projectDescription) {
-      parts.push(`<p class="doc-subtitle">${esc(projectDescription)}</p>`);
-    }
-    parts.push('<table class="doc-from-to">');
-    parts.push("<tr>");
-    parts.push(`<td><strong>\u05DE\u05D0\u05EA:</strong> ${esc(userProfile.nameEn || userProfile.name || "")}</td>`);
-    parts.push(`<td><strong>\u05DC\u05DB\u05D1\u05D5\u05D3:</strong> ${esc(clientName)}</td>`);
-    parts.push("</tr>");
-    parts.push("<tr>");
-    parts.push(`<td>${esc(userProfile.company || "")}</td>`);
-    parts.push(`<td>${esc(clientCompany || "")}</td>`);
-    parts.push("</tr>");
-    parts.push("</table>");
-    if (serviceDetails) {
-      parts.push('<div class="doc-section">');
-      parts.push('<h2 class="doc-section-header">\u05E4\u05D9\u05E8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA</h2>');
-      const { options: sdOptions, plainLines } = parseServiceDetails(serviceDetails);
-      for (const line of plainLines) {
-        if (sdOptions.length > 0 && isOptionMetaLine(line)) continue;
-        if (line.startsWith("\u2022") || line.startsWith("-")) {
-          parts.push(`<ul class="doc-dash-list"><li>${esc(line.replace(/^[•\-]\s*/, ""))}</li></ul>`);
-        } else {
-          parts.push(`<p class="doc-paragraph">${esc(line)}</p>`);
-        }
-      }
-      if (sdOptions.length > 0) {
-        parts.push('<table class="doc-options-table">');
-        parts.push('<thead><tr><th style="width:20%">\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4</th><th style="width:80%">\u05E4\u05D9\u05E8\u05D5\u05D8</th></tr></thead>');
-        parts.push("<tbody>");
-        for (const opt of sdOptions) {
-          const detailHtml = (opt.title ? `<strong>${esc(opt.title)}</strong><br>` : "") + opt.details.map((d) => `<span>&#8226; ${esc(d)}</span>`).join("<br>");
-          parts.push(`<tr><td><strong>${esc(opt.label)}</strong></td><td>${detailHtml}</td></tr>`);
-        }
-        parts.push("</tbody></table>");
-      }
-      parts.push("</div>");
-    }
-    if (pricingItems.length > 0) {
-      parts.push('<div class="doc-section">');
-      parts.push('<h2 class="doc-section-header">\u05E2\u05DC\u05D5\u05EA</h2>');
-      if (hasOptions) {
-        if (sharedItems.length > 0) {
-          parts.push(buildPricingTableHTML(sharedItems));
-        }
-        for (const [optKey, optItems] of Object.entries(optionGroups)) {
-          const firstDesc = optItems[0] && optItems[0].description ? optItems[0].description : "";
-          const optionLabel = firstDesc ? `\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${optKey} \u2014 ${firstDesc}` : `\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${optKey}`;
-          parts.push(`<p class="doc-option-label">${esc(optionLabel)}</p>`);
-          const tableItems = [...sharedItems, ...optItems];
-          parts.push(buildPricingTableHTML(tableItems));
-        }
-      } else {
-        parts.push(buildPricingTableHTML(pricingItems));
-      }
-      parts.push("</div>");
-    }
-    if (paymentTerms && paymentTerms.installments && paymentTerms.installments.length > 0) {
-      parts.push('<div class="doc-section">');
-      parts.push('<h2 class="doc-section-header">\u05EA\u05DE\u05D5\u05E8\u05D4 \u05D5\u05EA\u05E0\u05D0\u05D9 \u05EA\u05E9\u05DC\u05D5\u05DD</h2>');
-      const paymentTotals = [];
-      if (hasOptions) {
-        for (const [optKey, optItems] of Object.entries(optionGroups)) {
-          const shared = sharedItems.reduce((s, i) => s + (i.quantity || 1) * (i.unitPrice || 0), 0);
-          const optTotal = optItems.reduce((s, i) => s + (i.quantity || 1) * (i.unitPrice || 0), 0) + shared;
-          paymentTotals.push({ label: `\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${optKey}`, total: optTotal });
-        }
-      } else if (totalBeforeVat > 0) {
-        paymentTotals.push({ label: null, total: totalBeforeVat });
-      }
-      const totalsToShow = paymentTotals.length > 0 ? paymentTotals : [{ label: null, total: 0 }];
-      const installs = paymentTerms.installments;
-      for (const pt of totalsToShow) {
-        if (pt.label && paymentTotals.length > 1) {
-          parts.push(`<p style="font-weight:700;margin:10px 0 6px 0;">${esc(pt.label)}</p>`);
-        }
-        parts.push('<table class="doc-payment-table"><tr>');
-        for (const inst of installs) {
-          const pct = inst.percentage;
-          const amount = pt.total > 0 ? Math.round(pt.total * pct / 100) : 0;
-          const amountStr = amount > 0 ? ` \u05D1\u05E1\u05DA \u05E9\u05DC ${formatPrice(amount)} + \u05DE\u05E2"\u05DE` : "";
-          const text = `${inst.description} \u2013 ${pct}%${amountStr}`;
-          parts.push(`<td>&#8226; ${esc(text)}</td>`);
-        }
-        parts.push("</tr></table>");
-      }
-      if (clausesDb) {
-        const paymentClauses = getClauseTexts("paymentTerms");
-        if (paymentClauses.length > 0) {
-          parts.push('<ul class="doc-dash-list">');
-          paymentClauses.forEach((text) => parts.push(`<li>${esc(text)}</li>`));
-          parts.push("</ul>");
-        }
-      }
-      const invoiceClauseSelected = selectedClauses && selectedClauses.includes("payment-invoice");
-      if (!invoiceClauseSelected) {
-        parts.push('<ul class="doc-dash-list"><li>\u05DC\u05D0\u05D7\u05E8 \u05E7\u05D1\u05DC\u05EA \u05D4\u05EA\u05E9\u05DC\u05D5\u05DD \u05D4\u05DE\u05DC\u05D0 \u05EA\u05D9\u05E9\u05DC\u05D7 \u05D7\u05E9\u05D1\u05D5\u05E0\u05D9\u05EA \u05DE\u05E1.</li></ul>');
-      }
-      parts.push("</div>");
-    }
-    if (timeline) {
-      parts.push('<div class="doc-section">');
-      parts.push('<h2 class="doc-section-header">\u05DC\u05D5\u05D7\u05D5\u05EA \u05D6\u05DE\u05E0\u05D9\u05DD</h2>');
-      parts.push('<ul class="doc-dash-list">');
-      const timelineLines = timeline.split("\n").filter((l) => l.trim());
-      for (const line of timelineLines) {
-        parts.push(`<li>${esc(line.replace(/^[•\-]\s*/, ""))}</li>`);
-      }
-      parts.push("</ul></div>");
-    }
-    const clauseSections = [
-      { key: "clientObligations", title: "\u05D4\u05EA\u05D7\u05D9\u05D9\u05D1\u05D5\u05D9\u05D5\u05EA \u05D4\u05DC\u05E7\u05D5\u05D7", style: "dash" },
-      { key: "earlyTermination", title: "\u05D4\u05E4\u05E1\u05E7\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4 \u05DE\u05D5\u05E7\u05D3\u05DE\u05EA", style: "dash" },
-      { key: "revisions", title: "\u05EA\u05D9\u05E7\u05D5\u05E0\u05D9\u05DD \u05D5\u05D4\u05E2\u05E8\u05D5\u05EA", style: "dash" },
-      { key: "deliveryProcess", title: "\u05EA\u05D4\u05DC\u05D9\u05DA \u05E1\u05D9\u05D5\u05DD \u05D5\u05DE\u05E1\u05D9\u05E8\u05D4", style: "dash" },
-      { key: "intellectualProperty", title: "\u05E7\u05E0\u05D9\u05D9\u05DF \u05E8\u05D5\u05D7\u05E0\u05D9, \u05E8\u05D9\u05E9\u05D5\u05D9 \u05D5\u05D0\u05D7\u05E8\u05D9\u05D5\u05EA", style: "dash" },
-      { key: "aiDisclaimers", title: "\u05D4\u05E6\u05D4\u05E8\u05D5\u05EA \u05DC\u05E7\u05D5\u05D7 (AI \u05D2\u05E0\u05E8\u05D8\u05D9\u05D1\u05D9)", style: "dash" },
-      { key: "warrantyAndCompletion", title: '\u05D4\u05D2\u05D3\u05E8\u05EA "\u05E1\u05D9\u05D5\u05DD" \u05D5\u05EA\u05E7\u05D5\u05E4\u05EA \u05D0\u05D7\u05E8\u05D9\u05D5\u05EA', style: "dash" },
-      { key: "commercialResponsibility", title: "\u05D0\u05D7\u05E8\u05D9\u05D5\u05EA \u05DC\u05E9\u05D9\u05DE\u05D5\u05E9 \u05DE\u05E1\u05D7\u05E8\u05D9", style: "dash" },
-      { key: "confidentiality", title: "\u05E1\u05D5\u05D3\u05D9\u05D5\u05EA", style: "dash" },
-      { key: "projectTermination", title: "\u05E1\u05D9\u05D5\u05DD \u05D4\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8", style: "dash" },
-      { key: "generalTerms", title: "\u05EA\u05E0\u05D0\u05D9\u05DD \u05DB\u05DC\u05DC\u05D9\u05D9\u05DD", style: "dash" }
-    ];
-    for (const section of clauseSections) {
-      const clauseTexts = getClauseTexts(section.key);
-      if (clauseTexts.length > 0) {
-        parts.push('<div class="doc-section">');
-        parts.push(`<h2 class="doc-section-header">${esc(section.title)}</h2>`);
-        if (section.style === "dash") {
-          parts.push('<ul class="doc-dash-list">');
-          clauseTexts.forEach((text) => parts.push(`<li>${esc(text)}</li>`));
-          parts.push("</ul>");
-        } else {
-          clauseTexts.forEach((text) => parts.push(`<p class="doc-paragraph">${esc(text)}</p>`));
-        }
-        parts.push("</div>");
-      }
-    }
-    if (generalNotes) {
-      let noteLines = generalNotes.split("\n").filter((l) => l.trim());
-      if (noteLines.length === 1 && noteLines[0].includes(". ")) {
-        noteLines = noteLines[0].split(/\.\s+/).filter((l) => l.trim()).map((l) => l.endsWith(".") ? l : l + ".");
-      }
-      if (noteLines.length > 0) {
-        parts.push('<div class="doc-section">');
-        parts.push('<h2 class="doc-section-header">\u05D4\u05E2\u05E8\u05D5\u05EA \u05DB\u05DC\u05DC\u05D9\u05D5\u05EA</h2>');
-        parts.push('<ul class="doc-dash-list">');
-        for (const line of noteLines) {
-          parts.push(`<li>${esc(line.replace(/^[•\-]\s*/, ""))}</li>`);
-        }
-        parts.push("</ul></div>");
-      }
-    }
-    const showSignature = data._sectionFlags?.showSignature !== false ? documentType === "contract" || documentType === "workOrder" : data._sectionFlags.showSignature;
-    if (showSignature) {
-      parts.push('<div class="doc-signature">');
-      const signatureBindingInTerms = selectedClauses && selectedClauses.includes("general-signature-binding");
-      if (!signatureBindingInTerms) {
-        parts.push('<p class="doc-signature-title">\u05D7\u05EA\u05D9\u05DE\u05D4 \u05E2\u05DC \u05DE\u05E1\u05DE\u05DA \u05D6\u05D4 \u05DE\u05D4\u05D5\u05D5\u05D4 \u05D0\u05D9\u05E9\u05D5\u05E8 \u05D5\u05D4\u05EA\u05D7\u05D9\u05D9\u05D1\u05D5\u05EA \u05DC\u05DB\u05DC \u05D4\u05E8\u05E9\u05D5\u05DD \u05DC\u05E2\u05D9\u05DC</p>');
-      }
-      parts.push('<table class="doc-sig-table">');
-      parts.push("<tr>");
-      parts.push('<td><div class="doc-sig-line"></div><div class="doc-sig-label">\u05E9\u05DD \u05D4\u05DC\u05E7\u05D5\u05D7</div></td>');
-      parts.push('<td><div class="doc-sig-line"></div><div class="doc-sig-label">\u05D7\u05EA\u05D9\u05DE\u05D4 \u05D5\u05D7\u05D5\u05EA\u05DE\u05EA</div></td>');
-      parts.push('<td><div class="doc-sig-line"></div><div class="doc-sig-label">\u05EA\u05D0\u05E8\u05D9\u05DA</div></td>');
-      parts.push("</tr>");
-      parts.push("<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>");
-      parts.push("<tr>");
-      parts.push('<td><div class="doc-sig-line"></div><div class="doc-sig-label">\u05E9\u05DD \u05DE\u05D1\u05E6\u05E2 \u05D4\u05E2\u05D1\u05D5\u05D3\u05D4</div></td>');
-      parts.push('<td><div class="doc-sig-line"></div><div class="doc-sig-label">\u05D7\u05EA\u05D9\u05DE\u05D4 \u05D5\u05D7\u05D5\u05EA\u05DE\u05EA</div></td>');
-      parts.push('<td><div class="doc-sig-line"></div><div class="doc-sig-label">\u05EA\u05D0\u05E8\u05D9\u05DA</div></td>');
-      parts.push("</tr>");
-      parts.push("</table></div>");
-    }
-    parts.push('<div class="doc-footer">');
-    parts.push('<div class="doc-footer-info">');
-    if (userProfile.name) {
-      parts.push(`<p class="footer-name">${esc(userProfile.name)}</p>`);
-    }
-    if (userProfile.title) {
-      parts.push(`<p>${esc(userProfile.title)}</p>`);
-    }
-    const contactLine = [userProfile.email, userProfile.website].filter(Boolean).join(" | ");
-    if (contactLine) {
-      parts.push(`<p>${esc(contactLine)}</p>`);
-    }
-    if (userProfile.phone) {
-      parts.push(`<p>${esc(userProfile.phone)}</p>`);
-    }
-    parts.push("</div></div>");
-    parts.push("</div>");
-    return parts.join("\n");
-  }
-  function buildPricingTableHTML(items) {
-    const subtotal = items.reduce((sum, item) => sum + (item.quantity || 1) * (item.unitPrice || 0), 0);
-    const rows = items.map((item) => {
-      const total = (item.quantity || 1) * (item.unitPrice || 0);
-      return `<tr>
-      <td>${esc(item.description || "")}</td>
-      <td>${item.quantity || 1}</td>
-      <td>${formatPrice(item.unitPrice || 0)}</td>
-      <td>${formatPrice(total)}</td>
-    </tr>`;
-    }).join("\n");
-    return `<table class="doc-pricing-table">
-<thead><tr><th style="width:45%">\u05E4\u05D9\u05E8\u05D5\u05D8</th><th style="width:15%">\u05DB\u05DE\u05D5\u05EA</th><th style="width:20%">\u05DE\u05D7\u05D9\u05E8 \u05DC\u05D9\u05D7\u05D9\u05D3\u05D4</th><th style="width:20%">\u05E1\u05D4"\u05DB</th></tr></thead>
-<tbody>${rows}</tbody>
-<tfoot><tr><td></td><td></td><td>\u05E1\u05D4"\u05DB \u05DC\u05E4\u05E0\u05D9 \u05DE\u05E2"\u05DE</td><td>${formatPrice(subtotal)}</td></tr></tfoot>
-</table>`;
+    if (data.documentType === "cv") return renderCvPreviewHTML(data);
+    return renderQuotePreview(data, options.clausesDb || null);
   }
   return __toCommonJS(render_preview_exports);
 })();

@@ -362,6 +362,31 @@
     .settings-tab-btn.active { color: var(--accent-text); }
     .settings-tab-btn.active::after { background: var(--accent); }
 
+    /* Document look picker and preview */
+    .doc-look-title { font-size: 0.88rem; font-weight: 600; color: var(--text-primary); }
+    .doc-look-hint { margin: 2px 0 12px; font-size: 0.8rem; color: var(--text-secondary); }
+    .doc-look-option {
+      display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 8px;
+      border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+    }
+    .doc-look-option:hover { border-color: var(--accent-border); }
+    .doc-look-option:has(input:checked) { border-color: var(--accent-border); background: var(--accent-subtle); }
+    .doc-look-option:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .doc-look-option input { width: 18px; height: 18px; margin: 0; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+    .doc-look-text { flex: 1; min-width: 0; font-size: 0.8rem; color: var(--text-secondary); }
+    .doc-look-text b { display: block; font-size: 0.88rem; font-weight: 600; color: var(--text-primary); }
+    .doc-look-thumb {
+      width: 42px; height: 54px; flex-shrink: 0; box-sizing: border-box; padding: 6px 5px;
+      display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); border-radius: 4px;
+    }
+    .doc-look-thumb i { display: block; height: 3px; background: #d9dde3; }
+    .doc-look-preview { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; }
+    .doc-look-preview svg { width: 16px; height: 16px; }
+    .doc-preview-overlay { z-index: 850; }
+    .settings-modal.doc-preview-box { max-width: 900px; max-height: none; height: 90vh; }
+    .doc-preview-box .settings-header { padding-bottom: 12px; }
+    .doc-preview-box iframe { flex: 1; width: 100%; border: 0; background: #e9ebee; }
+
     /* Tab panels */
     .settings-body { padding: 20px; overflow-y: auto; flex: 1; min-height: 0; }
     .settings-tab-panel { display: none; }
@@ -6199,7 +6224,8 @@
                   <input type="date" name="documentDate" id="documentDate">
                 </div>
                 <div class="field-group project-copy-field">
-                  <!-- empty spacer for alignment -->
+                  <label for="docLookSelect">עיצוב המסמך</label>
+                  <select name="docTemplate" id="docLookSelect"><option value="">לפי ההגדרות</option></select>
                 </div>
               </div>
               <div class="field-row cols-1">
@@ -7061,6 +7087,17 @@
     </div>
   </div>
 
+  <!-- ── Document preview ── -->
+  <div class="settings-overlay doc-preview-overlay" id="docPreviewOverlay" style="display:none">
+    <div class="settings-modal doc-preview-box" role="dialog" aria-modal="true" aria-labelledby="docPreviewTitle">
+      <div class="settings-header">
+        <h2 id="docPreviewTitle">תצוגה מקדימה</h2>
+        <button type="button" class="settings-close" id="docPreviewClose" aria-label="סגירה" style="margin-inline-start:auto">&times;</button>
+      </div>
+      <iframe id="docPreviewFrame" title="תצוגה מקדימה של המסמך" sandbox=""></iframe>
+    </div>
+  </div>
+
   <!-- ── Settings Modal ── -->
   <div class="settings-overlay" id="settingsOverlay" style="display:none">
     <div class="settings-modal">
@@ -7073,6 +7110,7 @@
       <!-- Tab navigation -->
       <div class="settings-tabs">
         <button class="settings-tab-btn active" data-settings-tab="profile" onclick="switchSettingsTab('profile')">פרופיל</button>
+        <button class="settings-tab-btn" data-settings-tab="form" onclick="switchSettingsTab('form')">טופס</button>
         <button class="settings-tab-btn" data-settings-tab="ai" onclick="switchSettingsTab('ai')">AI</button>
         <button class="settings-tab-btn" data-settings-tab="about" onclick="switchSettingsTab('about')">אודות</button>
       </div>
@@ -7116,6 +7154,17 @@
               <span id="profileLogoStatus" style="font-size:12px;color:var(--text-muted)"></span>
             </div>
           </div>
+        </div>
+
+        <!-- Tab: document look -->
+        <div class="settings-tab-panel" id="settingsTabForm">
+          <div class="doc-look-title" id="docLookTitle">עיצוב המסמך</div>
+          <p class="doc-look-hint">איך ייראו הצעות המחיר והחוזים שתייצרו. אפשר להחליף בכל מסמך.</p>
+          <div id="docLookOptions" role="radiogroup" aria-labelledby="docLookTitle"></div>
+          <button type="button" class="btn-secondary doc-look-preview" id="docLookPreviewBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            תצוגה מקדימה
+          </button>
         </div>
 
         <!-- Tab 2: AI -->
@@ -9458,6 +9507,7 @@
         timeline:           (formData.get('timeline') || '').trim(),
         notes:              (formData.get('notes') || '').trim(),
         documentDate:       formData.get('documentDate') || '',
+        docTemplate:        window._docLooks?.forDocument() || '',
         serviceType:        document.getElementById('templateSelect')?.value || '',
         selectedClauses:    getSelectedClauseIds(),
         clauseEdits:        getClauseEdits(),
@@ -10608,7 +10658,8 @@
         timeline: formData.get('timeline') || '',
         notes: formData.get('notes') || '',
         documentDate: formData.get('documentDate') || '',
-        serviceType: document.getElementById('templateSelect')?.value || '',
+        docTemplate: window._docLooks?.forDocument() || '',
+        serviceType:document.getElementById('templateSelect')?.value || '',
         selectedClauses: typeof getSelectedClauseIds === 'function' ? getSelectedClauseIds() : [],
         clauseEdits: typeof getClauseEdits === 'function' ? getClauseEdits() : {},
         sectionToggles: Object.fromEntries(
@@ -10680,6 +10731,8 @@
         userClauseOverrides = new Set(state.userClauseOverrides);
       }
 
+      window._docLooks?.setForDocument(state.docTemplate);
+
       // Restore document date
       if (state.documentDate) {
         document.getElementById('documentDate').value = state.documentDate;
@@ -10707,6 +10760,7 @@
     function clearFormFields() {
       pricingRows = [];
       docForm.reset();
+      window._docLooks?.setForDocument('');
       window._cvData = null;
       setCvEditorData({});
       renderPricingRows();
@@ -10731,6 +10785,7 @@
     // Expose for sidebar access
     window._resetForm = resetForm;
     window._switchProject = switchProject;
+    window._getFormState = getFormState;
     Object.defineProperty(window, '_currentProjectId', { get() { return currentProjectId; } });
 
     // ── Auto-save helpers ──
@@ -12125,12 +12180,123 @@
     });
     // Update tab panels
     document.getElementById('settingsTabProfile').classList.toggle('active', tabName === 'profile');
+    document.getElementById('settingsTabForm').classList.toggle('active', tabName === 'form');
     document.getElementById('settingsTabAi').classList.toggle('active', tabName === 'ai');
     document.getElementById('settingsTabAbout').classList.toggle('active', tabName === 'about');
     // Show/hide footer (save/cancel) — only on profile and ai tabs
     var footer = document.getElementById('settingsFooter');
     if (footer) footer.style.display = (tabName === 'about') ? 'none' : 'flex';
   }
+
+  // ─── Document looks: settings picker, per-document choice, preview ───
+  (function() {
+    const options = document.getElementById('docLookOptions');
+    const select = document.getElementById('docLookSelect');
+    const overlay = document.getElementById('docPreviewOverlay');
+    const frame = document.getElementById('docPreviewFrame');
+    const closeBtn = document.getElementById('docPreviewClose');
+    let looks = [];
+    let fallback = '';
+    let chosenDefault = '';
+    let wanted = '';
+    let openedFrom = null;
+
+    const picked = () => options.querySelector('input:checked')?.value || '';
+
+    function setDefault(key) {
+      chosenDefault = looks.some(l => l.key === key) ? key : fallback;
+      const radio = options.querySelector(`input[value="${chosenDefault}"]`);
+      if (radio) radio.checked = true;
+      const name = looks.find(l => l.key === chosenDefault)?.name;
+      select.options[0].textContent = name ? `לפי ההגדרות (${name})` : 'לפי ההגדרות';
+    }
+
+    // The saved look of the document being opened. The list may still be loading, so remember it.
+    function setForDocument(key) {
+      wanted = key || '';
+      select.value = wanted;
+      if (select.selectedIndex < 0) select.value = '';
+    }
+
+    // What to save for the open document: until the list has loaded, the select cannot hold its look.
+    const forDocument = () => looks.length ? select.value : wanted;
+
+    function thumb(look) {
+      const box = document.createElement('span');
+      box.className = 'doc-look-thumb';
+      box.style.background = '#' + (look.page || 'FFFFFF');
+      ['46%', '80%', '64%', '50%', '80%', '58%'].forEach((width, i) => {
+        const bar = document.createElement('i');
+        bar.style.width = width;
+        if (i === 0) { bar.style.background = '#' + look.accent; bar.style.height = '5px'; }
+        if (i === 3 && look.headingStyle === 'band') { bar.style.background = '#' + look.band; bar.style.width = '100%'; }
+        if (i === 3 && look.headingStyle === 'bar') bar.style.borderInlineStart = '3px solid #' + look.accent;
+        box.appendChild(bar);
+      });
+      return box;
+    }
+
+    const ready = (async () => {
+      const [looksRes, profileRes] = await Promise.all([fetch('/api/doc-templates'), fetch('/api/user-profile')]);
+      if (!looksRes.ok) throw new Error('doc-templates ' + looksRes.status);
+      const list = await looksRes.json();
+      const profile = profileRes.ok ? await profileRes.json() : {};
+      list.templates.forEach(look => {
+        select.add(new Option(look.name, look.key));
+        const row = document.createElement('label');
+        row.className = 'doc-look-option';
+        const text = document.createElement('span');
+        text.className = 'doc-look-text';
+        const name = document.createElement('b');
+        name.textContent = look.name;
+        text.append(name, look.description);
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = 'docLook';
+        radio.value = look.key;
+        row.append(thumb(look), text, radio);
+        options.appendChild(row);
+      });
+      looks = list.templates;
+      fallback = list.default;
+      setDefault(profile.docTemplate);
+      setForDocument(wanted);
+    })().catch(err => {
+      console.error('Failed to load document looks:', err);
+      options.textContent = 'לא הצלחתי לטעון את העיצובים. רעננו את העמוד ונסו שוב.';
+    });
+
+    async function preview(docTemplate, button) {
+      openedFrom = button;
+      try {
+        const formState = window._getFormState ? window._getFormState() : {};
+        const res = await fetch('/api/preview-document', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ formState, docTemplate }),
+        });
+        if (!res.ok) throw new Error('preview ' + res.status);
+        frame.srcdoc = await res.text();
+        overlay.style.display = 'flex';
+        closeBtn.focus();
+      } catch (err) {
+        console.error('Preview failed:', err);
+        if (typeof showRecommendToast === 'function') showRecommendToast('התצוגה המקדימה לא נטענה. נסו שוב.');
+      }
+    }
+    function closePreview() {
+      overlay.style.display = 'none';
+      frame.srcdoc = '';
+      if (openedFrom) openedFrom.focus();
+    }
+
+    closeBtn.addEventListener('click', closePreview);
+    overlay.addEventListener('click', e => { if (e.target === overlay) closePreview(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && overlay.style.display !== 'none') closePreview(); });
+    document.getElementById('docLookPreviewBtn').addEventListener('click', e => preview(picked(), e.currentTarget));
+    document.getElementById('togglePreview').addEventListener('click', e => preview(select.value || chosenDefault, e.currentTarget));
+    window._docLooks = { picked, setDefault, setForDocument, forDocument, ready };
+  })();
 
   // ─── Settings / Profile ─────────────────────────────────────────────
   (function() {
@@ -12250,6 +12416,7 @@
         if (res.ok) currentProfile = await res.json();
       } catch {}
       populateForm();
+      window._docLooks?.setDefault(currentProfile.docTemplate);
       switchSettingsTab('profile');
       settingsOverlay.style.display = 'flex';
       // Load version + update info
@@ -12296,6 +12463,9 @@
       const data = {};
       fields.forEach(id => { data[fieldMap[id]] = document.getElementById(id).value; });
 
+      const look = window._docLooks?.picked();
+      if (look) data.docTemplate = look;
+
       // Include AI settings
       const aiProviderEl = document.getElementById('settingsAiProvider');
       const aiModelEl = document.getElementById('settingsAiModel');
@@ -12326,6 +12496,7 @@
         if (res.ok) {
           const result = await res.json();
           currentProfile = result.profile;
+          window._docLooks?.setDefault(currentProfile.docTemplate);
           if (currentProfile.name) localStorage.setItem('ownerName', currentProfile.name);
           updateHeaderFromProfile();
           if (window._renderDashboard) window._renderDashboard();

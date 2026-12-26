@@ -124,6 +124,7 @@ function mapFormStateToDocument(formState) {
     selectedClauses: formState.selectedClauses || null,
     clauseEdits: formState.clauseEdits || {},
     date: formState.documentDate || null,
+    docTemplate: formState.docTemplate || '',
   };
 }
 

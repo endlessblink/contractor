@@ -38,7 +38,9 @@ import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig
 import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset, isEffectivelyEmptyClausesDb } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
 import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, loadRuntimeSkills, saveRuntimeSkill, USER_SKILLS_DIR } from './runtime-skills.mjs';
-import { createContractorServices } from './contractor-services.mjs';
+import { createContractorServices, mapFormStateToDocument } from './contractor-services.mjs';
+import { DOC_TEMPLATES, DEFAULT_DOC_TEMPLATE } from './shared/doc-templates.mjs';
+import { renderPreviewHTML } from './render-preview.mjs';
 import { validateForm } from './shared/form-validation.mjs';
 import { runContractorMcpServer } from './mcp-server.mjs';
 import { decodeMultipartFilename, displayRelativePath, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
@@ -2740,6 +2742,48 @@ app.post('/api/chat', async (req, res) => {
   res.end();
 });
 
+// ─── Document looks: the list for the pickers, and an on-screen preview ───────
+
+app.get('/api/doc-templates', (_req, res) => {
+  res.json({
+    default: DEFAULT_DOC_TEMPLATE,
+    templates: DOC_TEMPLATES.map(({ key, name, description, accent, page, band, headingStyle }) =>
+      ({ key, name, description, accent, page, band, headingStyle })),
+  });
+});
+
+// Shown only when a look is previewed before anything was written in the form.
+const EMPTY_FORM_PREVIEW = {
+  docType: 'quote',
+  clientName: 'לקוח לדוגמה',
+  clientCompany: 'חברה לדוגמה',
+  projectDescription: 'פרויקט לדוגמה',
+  serviceDetails: '• שירות ראשון\n• שירות שני',
+  pricingItems: [{ desc: 'שירות ראשון', qty: 1, price: 1000 }, { desc: 'שירות שני', qty: 2, price: 500 }],
+  paymentStructure: 'two',
+  timeline: 'לפי סיכום עם הלקוח.',
+};
+
+app.post('/api/preview-document', (req, res) => {
+  try {
+    const form = req.body?.formState || {};
+    const isEmpty = !form.clientName && !form.projectDescription && !form.serviceDetails;
+    const data = mapFormStateToDocument(isEmpty ? EMPTY_FORM_PREVIEW : form);
+    data.docTemplate = req.body?.docTemplate || form.docTemplate || '';
+    const off = (section) => form.sectionToggles?.[section] === false;
+    if (off('pricing')) data.pricingItems = [];
+    if (off('payment')) data.paymentTerms = { type: 'none', installments: [] };
+    if (off('timeline')) data.timeline = '';
+    if (off('notes')) data.generalNotes = '';
+    const body = renderPreviewHTML({ ...data, userProfile }, { clausesDb });
+    res.type('html').send(`<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;700&display=swap" rel="stylesheet"><style>body{margin:0;padding:16px;background:#e9ebee}@media(max-width:600px){body{padding:8px}.doc-preview{padding:24px 18px !important;min-height:0 !important}}</style></head><body>${body}</body></html>`);
+  } catch (err) {
+    console.error('Preview error:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ─── New endpoint: POST /api/generate-document ────────────────────────────────
 
 app.post('/api/generate-document', async (req, res) => {
@@ -2801,6 +2845,7 @@ app.post('/api/generate-document', async (req, res) => {
       selectedClauses: raw.selectedClauses || null,
       clauseEdits: raw.clauseEdits || {},
       documentDate: raw.documentDate || null,
+      docTemplate: raw.docTemplate || '',
     };
 
     // Clear content for disabled sections
