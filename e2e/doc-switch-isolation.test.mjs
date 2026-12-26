@@ -96,7 +96,7 @@ describe('TASK-046 document switching isolation', () => {
   it('each document shows and saves only its own content', { timeout: 120000 }, async () => {
 
     await seed();
-    const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+    const browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined, args: ['--mute-audio'] });
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
     // Never let the page reach any LLM-backed endpoint.
     await page.route(/\/api\/(recommend|chat|generate|analyze|ai|llm|extract|review)/, r => r.abort());

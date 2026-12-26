@@ -1,7 +1,16 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
+import { startTestServer } from './helpers/test-server.mjs';
 
-const BASE_URL = 'http://localhost:6831';
+let BASE_URL;
+let server;
+
+before(async () => {
+  server = await startTestServer();
+  BASE_URL = server.baseUrl;
+});
+
+after(() => server?.stop());
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
