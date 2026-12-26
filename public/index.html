@@ -5157,6 +5157,230 @@
     .docs-modal-body .file-card .file-meta { color: #657181; }
     .docs-modal-body .empty-state { padding: 20px; }
 
+    /* The workspace stays light in dark mode; keep the dark button reset out */
+    #view-cv {
+      --btn-accent-bg: rgba(255,255,253,0.92);
+      --btn-accent-color: #17202b;
+      --btn-accent-border: 1px solid rgba(51,61,70,0.16);
+      --btn-accent-hover-bg: rgba(247,248,245,0.96);
+    }
+    #view-cv .cv-action-btn.primary { color: #f8fbf8 !important; background: #123f37 !important; }
+    #view-cv .cv-version-card.active { background: #eaf4ef !important; border-color: rgba(18,63,55,0.30) !important; }
+    .cv-workspace {
+      display: grid;
+      grid-template-columns: minmax(240px, 320px) minmax(0, 1fr);
+      gap: 16px;
+      height: 100%;
+      padding: 18px;
+      color: var(--workspace-ink);
+      background: transparent;
+    }
+    .cv-versions-panel,
+    .cv-editor-panel {
+      min-height: 0;
+      overflow: auto;
+      background: rgba(255,255,253,0.78);
+      border: 1px solid var(--workspace-border);
+      border-radius: 22px;
+      box-shadow: var(--workspace-shadow-soft);
+    }
+    .cv-versions-panel { padding: 16px; }
+    .cv-panel-header,
+    .cv-editor-topbar,
+    .cv-intake-actions,
+    .cv-section-title-row,
+    .cv-topbar-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .cv-panel-header h2,
+    .cv-empty-state h2 {
+      margin: 0;
+      font-size: 1.35rem;
+      color: var(--workspace-ink);
+    }
+    .cv-panel-header p,
+    .cv-empty-state p,
+    .cv-status-line,
+    .cv-intake-copy p {
+      margin: 4px 0 0;
+      color: var(--workspace-muted);
+      font-size: 0.85rem;
+      line-height: 1.5;
+    }
+    .cv-version-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 16px;
+    }
+    .cv-version-card {
+      width: 100%;
+      text-align: right;
+      padding: 12px;
+      border: 1px solid rgba(51, 61, 70, 0.14);
+      border-radius: 14px;
+      color: var(--workspace-ink);
+      background: rgba(255,255,253,0.72);
+      cursor: pointer;
+    }
+    .cv-version-card.active {
+      border-color: rgba(18,63,55,0.34);
+      background: #eef7f4;
+    }
+    .cv-version-card strong { display: block; font-size: 0.95rem; }
+    .cv-version-card span { display: block; margin-top: 3px; color: var(--workspace-muted); font-size: 0.8rem; }
+    .cv-editor-panel { padding: 0; }
+    .cv-empty-state {
+      display: grid;
+      align-content: center;
+      justify-items: center;
+      gap: 18px;
+      min-height: 420px;
+      padding: 28px;
+      text-align: center;
+    }
+    .cv-empty-state p {
+      max-width: 620px;
+      margin: 0;
+    }
+    .cv-empty-state .cv-action-btn {
+      margin-top: 8px;
+    }
+    .cv-editor-shell {
+      display: grid;
+      gap: 14px;
+      padding: 18px;
+    }
+    .cv-empty-state[hidden],
+    .cv-editor-shell[hidden] {
+      display: none !important;
+    }
+    .cv-editor-topbar {
+      padding: 16px;
+      background: rgba(247,248,245,0.82);
+      border: 1px solid var(--workspace-border);
+      border-radius: 18px;
+    }
+    .cv-title-input {
+      width: min(420px, 100%);
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--workspace-ink);
+      font: 800 1.25rem 'Heebo', sans-serif;
+    }
+    .cv-action-btn {
+      border: 1px solid rgba(18,63,55,0.24);
+      border-radius: 12px;
+      background: rgba(255,255,253,0.84);
+      color: #123f37;
+      padding: 9px 14px;
+      font: 700 0.88rem 'Heebo', sans-serif;
+      cursor: pointer;
+    }
+    .cv-action-btn.primary {
+      color: #f8fbf8;
+      background: #153f38;
+      border-color: #153f38;
+    }
+    .cv-action-btn.small { padding: 6px 10px; font-size: 0.78rem; }
+    .cv-action-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+    .cv-intake-panel,
+    .cv-baseline-panel,
+    .cv-block-panel,
+    .cv-fields-grid {
+      padding: 16px;
+      background: rgba(255,255,253,0.76);
+      border: 1px solid var(--workspace-border);
+      border-radius: 18px;
+    }
+    .cv-intake-panel {
+      display: grid;
+      gap: 12px;
+    }
+    .cv-intake-panel textarea,
+    .cv-block-panel textarea,
+    .cv-fields-grid input,
+    .cv-link-row input {
+      width: 100%;
+      border: 1px solid rgba(51, 61, 70, 0.18);
+      border-radius: 14px;
+      padding: 10px 12px;
+      background: rgba(255,255,253,0.84);
+      color: var(--workspace-ink);
+      font: 0.92rem/1.55 'Heebo', sans-serif;
+      outline: none;
+    }
+    .cv-intake-panel textarea:focus,
+    .cv-block-panel textarea:focus,
+    .cv-fields-grid input:focus,
+    .cv-link-row input:focus {
+      border-color: rgba(18,63,55,0.34);
+      box-shadow: 0 0 0 4px rgba(18,63,55,0.08);
+    }
+    .cv-fields-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .cv-fields-grid label {
+      display: grid;
+      gap: 5px;
+      color: #4d5865;
+      font-weight: 700;
+      font-size: 0.8rem;
+    }
+    .cv-link-rows {
+      display: grid;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .cv-link-row {
+      display: grid;
+      grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) auto;
+      gap: 8px;
+      align-items: center;
+    }
+    .cv-link-row input[data-part="url"],
+    .cv-fields-grid input[dir="ltr"] {
+      direction: ltr;
+      text-align: left;
+      unicode-bidi: plaintext;
+    }
+    .cv-checklist {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .cv-check {
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(51, 61, 70, 0.14);
+      background: rgba(255,255,253,0.8);
+      color: var(--workspace-muted);
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .cv-check.ok {
+      color: #15573f;
+      background: #eef7f4;
+      border-color: rgba(18,63,55,0.22);
+    }
+    .cv-file-status { color: var(--workspace-muted); font-size: 0.82rem; }
+    @media (max-width: 900px) {
+      .cv-workspace { grid-template-columns: 1fr; height: auto; }
+      .cv-fields-grid { grid-template-columns: 1fr; }
+      .cv-link-row { grid-template-columns: 1fr; }
+      .cv-editor-topbar,
+      .cv-panel-header,
+      .cv-intake-actions { align-items: stretch; flex-direction: column; }
+    }
+
     @media (max-width: 900px) {
       .sidebar { width: 48px; }
       .panels-row { padding: 10px; gap: 10px; }
@@ -5207,6 +5431,9 @@
       </button>
       <button class="rail-btn" data-view="docs" data-tooltip="מסמכים" aria-label="מסמכים">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      </button>
+      <button class="rail-btn" data-view="cv" data-tooltip="קורות חיים" aria-label="קורות חיים">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10v18H7z"/><circle cx="12" cy="9" r="2.4"/><path d="M9 16c.8-1.8 5.2-1.8 6 0"/><path d="M9 19h6"/></svg>
       </button>
       <button class="rail-btn" data-view="document" data-tooltip="בונה מסמכים" aria-label="בונה מסמכים" id="railDocBuilder">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
@@ -5445,6 +5672,92 @@
               <button class="bulk-delete-btn" id="bulkDeleteBtn">מחק נבחרים</button>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- CV Creator View -->
+      <div class="hub-view" id="view-cv">
+        <div class="cv-workspace" dir="rtl">
+          <aside class="cv-versions-panel">
+            <div class="cv-panel-header">
+              <div>
+                <h2>קורות חיים</h2>
+                <p>גרסאות CV נפרדות מפרויקטים ולקוחות.</p>
+              </div>
+              <button class="cv-action-btn primary" id="cvNewVersionBtn" type="button">חדש</button>
+            </div>
+            <div class="cv-version-list" id="cvVersionList"></div>
+          </aside>
+          <main class="cv-editor-panel">
+            <div class="cv-empty-state" id="cvEmptyState">
+              <h2>בנה CV מתוך בסיס קיים</h2>
+              <p>צור גרסה, הדבק טקסט מ-LinkedIn או העלה CV/צילום מסך. המערכת תשלים מבנה מקצועי לפי הפרופיל שלך בלי להמציא פרטים.</p>
+              <button class="cv-action-btn primary" id="cvEmptyCreateBtn" type="button">צור גרסת CV</button>
+            </div>
+            <div class="cv-editor-shell" id="cvEditorShell" hidden>
+              <div class="cv-editor-topbar">
+                <div>
+                  <input class="cv-title-input" id="cvVersionName" placeholder="שם הגרסה">
+                  <p class="cv-status-line" id="cvBaselineStatus">נדרש בסיס CV לפני יצירה.</p>
+                </div>
+                <div class="cv-topbar-actions">
+                  <button class="cv-action-btn" id="cvSaveBtn" type="button">שמור</button>
+                  <button class="cv-action-btn primary" id="cvGenerateBtn" type="button">צור DOCX</button>
+                </div>
+              </div>
+
+              <section class="cv-intake-panel">
+                <div class="cv-intake-copy">
+                  <h3>ייבוא קורות חיים</h3>
+                  <p>העלה CV קיים ב-PDF/DOCX, הדבק טקסט מ-LinkedIn, או צרף צילום מסך.</p>
+                </div>
+                <textarea id="cvIntakeText" rows="5" placeholder="הדבק כאן About / Experience / Profile מ-LinkedIn או אתר אחר..."></textarea>
+                <div class="cv-intake-actions">
+                  <input type="file" id="cvIntakeFiles" accept=".doc,.docx,.pdf,image/*" multiple hidden>
+                  <button class="cv-action-btn" id="cvChooseFilesBtn" type="button">ייבא CV מקובץ PDF/DOCX</button>
+                  <span class="cv-file-status" id="cvFileStatus"></span>
+                  <button class="cv-action-btn primary" id="cvRunIntakeBtn" type="button">נתח והשלם</button>
+                </div>
+              </section>
+
+              <section class="cv-baseline-panel">
+                <h3>נקודות חסרות</h3>
+                <div class="cv-checklist" id="cvBaselineChecklist"></div>
+              </section>
+
+              <section class="cv-fields-grid">
+                <label>שם מלא<input id="cvFullName" data-cv-basic="fullName" type="text"></label>
+                <label>כותרת מקצועית<input id="cvHeadline" data-cv-basic="headline" type="text"></label>
+                <label>מיקום<input id="cvLocation" data-cv-basic="location" type="text"></label>
+                <label>טלפון<input id="cvPhone" data-cv-basic="phone" type="tel" dir="ltr"></label>
+                <label>אימייל<input id="cvEmail" data-cv-basic="email" type="email" dir="ltr"></label>
+              </section>
+
+              <section class="cv-block-panel">
+                <div class="cv-section-title-row">
+                  <h3>קישורים</h3>
+                  <button class="cv-action-btn small" id="cvAddLinkBtn" type="button">+ קישור</button>
+                </div>
+                <div class="cv-link-rows" id="cvLinksRows"></div>
+              </section>
+
+              <section class="cv-block-panel">
+                <h3>פרופיל</h3>
+                <textarea id="cvProfile" rows="5" placeholder="תקציר מקצועי קצר וממוקד..."></textarea>
+              </section>
+
+              <section class="cv-block-panel">
+                <h3>ניסיון / סעיפים</h3>
+                <textarea id="cvSectionsText" rows="8" placeholder="ניסיון מקצועי | תפקיד | ארגון | שנים | הישג ראשון; הישג שני&#10;פרויקטים נבחרים | שם הפרויקט — תיאור קצר"></textarea>
+              </section>
+
+              <section class="cv-block-panel">
+                <h3>כישורים ושפות</h3>
+                <textarea id="cvSkillsText" rows="4" placeholder="AI Video | Veo, Kling, ComfyUI&#10;AI Development | Claude, MCP servers"></textarea>
+                <textarea id="cvLanguagesText" rows="2" placeholder="עברית — שפת אם&#10;אנגלית — רמה גבוהה"></textarea>
+              </section>
+            </div>
+          </main>
         </div>
       </div>
 
@@ -6935,6 +7248,33 @@
           btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>מלא טופס`;
           btn.addEventListener('click', () => {
             const targetDocType = formData.docType || 'quote';
+            if (targetDocType === 'cv') {
+              btn.disabled = true;
+              btn.textContent = 'יוצר גרסת CV...';
+              fetchCvJson('/api/cv-versions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  name: formData.cvData?.fullName || formData.clientName || 'קורות חיים',
+                  headline: formData.cvData?.headline || formData.projectDescription || '',
+                  cvData: formData.cvData || {
+                    fullName: formData.clientName || '',
+                    headline: formData.projectDescription || '',
+                    profile: formData.serviceDetails || '',
+                    sections: [],
+                    skills: [],
+                    languages: []
+                  }
+                })
+              }).then(function() {
+                if (window._navigate) window._navigate('cv');
+              }).catch(function(err) {
+                alert(err.message || 'שגיאה ביצירת גרסת CV');
+                btn.disabled = false;
+                btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>מלא טופס`;
+              });
+              return;
+            }
             const currentDocType = window._activeDocType || 'quote';
 
             if (targetDocType !== currentDocType && currentProjectId) {
@@ -12173,7 +12513,7 @@
 
       // Update rail active state
       document.querySelectorAll('.rail-btn').forEach(function(b) { b.classList.remove('active'); });
-      var railTarget = view === 'document' ? 'projects' : view === 'clients' ? 'clients' : view === 'projects' ? 'projects' : 'home';
+      var railTarget = view === 'document' ? 'projects' : view === 'cv' ? 'cv' : view === 'clients' ? 'clients' : view === 'projects' ? 'projects' : 'home';
       var railBtn = document.querySelector('.rail-btn[data-view="' + railTarget + '"]');
       if (railBtn) railBtn.classList.add('active');
 
@@ -12201,6 +12541,8 @@
         segments.push({ label: '\u05DC\u05E7\u05D5\u05D7\u05D5\u05EA' });
       } else if (navState.view === 'projects') {
         segments.push({ label: '\u05E4\u05E8\u05D5\u05D9\u05E7\u05D8\u05D9\u05DD' });
+      } else if (navState.view === 'cv') {
+        segments.push({ label: '\u05E7\u05D5\u05E8\u05D5\u05EA \u05D7\u05D9\u05D9\u05DD' });
       } else if (navState.view === 'document') {
         if (navState.projectId) {
           var project = (window._allProjects || []).find(function(p) { return p.id === navState.projectId; });
@@ -12236,6 +12578,7 @@
         case 'home': renderDashboard(); break;
         case 'clients': renderClientsView(); break;
         case 'projects': renderProjectsView(); break;
+        case 'cv': renderCvWorkspace(); break;
         case 'document':
           loadDocument(params);
           renderNavSidebar();
@@ -12262,6 +12605,332 @@
       order: '\u05D4\u05D6\u05DE\u05E0\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4',
       cv: '\u05E7\u05D5\u05E8\u05D5\u05EA \u05D7\u05D9\u05D9\u05DD'
     };
+
+    // ══════════════════════════════════════
+    // CV WORKSPACE
+    // ══════════════════════════════════════
+    var cvState = { initialized: false, versions: [], activeId: null, active: null, pendingFiles: [], dirty: false };
+    var cvMissingLabels = {
+      fullName: '\u05E9\u05DD \u05DE\u05DC\u05D0',
+      headline: '\u05DB\u05D5\u05EA\u05E8\u05EA \u05DE\u05E7\u05E6\u05D5\u05E2\u05D9\u05EA',
+      profile: '\u05EA\u05E7\u05E6\u05D9\u05E8 \u05E4\u05E8\u05D5\u05E4\u05D9\u05DC',
+      sections: '\u05E0\u05D9\u05E1\u05D9\u05D5\u05DF / \u05E4\u05E8\u05D5\u05D9\u05E7\u05D8\u05D9\u05DD'
+    };
+
+    function initCvWorkspace() {
+      if (cvState.initialized) return;
+      cvState.initialized = true;
+      var newBtn = document.getElementById('cvNewVersionBtn');
+      var emptyBtn = document.getElementById('cvEmptyCreateBtn');
+      var saveBtn = document.getElementById('cvSaveBtn');
+      var generateBtn = document.getElementById('cvGenerateBtn');
+      var chooseBtn = document.getElementById('cvChooseFilesBtn');
+      var fileInput = document.getElementById('cvIntakeFiles');
+      var intakeBtn = document.getElementById('cvRunIntakeBtn');
+      var addLinkBtn = document.getElementById('cvAddLinkBtn');
+      var shell = document.getElementById('cvEditorShell');
+      if (shell) shell.addEventListener('input', function(e) { if (e.target.id !== 'cvIntakeText') cvState.dirty = true; });
+      if (newBtn) newBtn.addEventListener('click', createCvVersion);
+      if (emptyBtn) emptyBtn.addEventListener('click', createCvVersion);
+      if (saveBtn) saveBtn.addEventListener('click', saveActiveCvVersion);
+      if (generateBtn) generateBtn.addEventListener('click', generateActiveCv);
+      if (chooseBtn && fileInput) chooseBtn.addEventListener('click', function() { fileInput.click(); });
+      if (fileInput) fileInput.addEventListener('change', function() {
+        cvState.pendingFiles = Array.from(fileInput.files || []);
+        var status = document.getElementById('cvFileStatus');
+        if (status) status.textContent = cvState.pendingFiles.length ? cvState.pendingFiles.length + ' קבצים נבחרו' : '';
+      });
+      if (intakeBtn) intakeBtn.addEventListener('click', runCvIntake);
+      if (addLinkBtn) addLinkBtn.addEventListener('click', function() { addCvLinkRow('', ''); });
+      document.querySelectorAll('[data-cv-basic], #cvProfile, #cvSectionsText, #cvSkillsText, #cvLanguagesText, #cvVersionName').forEach(function(el) {
+        el.addEventListener('input', updateCvBaselineUi);
+      });
+    }
+
+    async function renderCvWorkspace() {
+      initCvWorkspace();
+      if (!(await saveCvIfDirty())) return;
+      await loadCvVersions();
+    }
+
+    async function loadCvVersions() {
+      try {
+        var data = await fetchCvJson('/api/cv-versions');
+        cvState.versions = data.versions || [];
+        cvState.activeId = cvState.activeId || data.activeCvId || (cvState.versions[0] && cvState.versions[0].id) || null;
+        renderCvVersionList();
+        if (cvState.activeId) await loadCvVersion(cvState.activeId);
+        else showCvEmptyState();
+      } catch (err) {
+        console.error('CV versions load failed:', err);
+        showCvEmptyState();
+      }
+    }
+
+    async function fetchCvJson(url, options) {
+      var res = await fetch(url, options);
+      var contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        var text = await res.text();
+        throw new Error('CV API returned non-JSON response (' + res.status + '): ' + text.slice(0, 80));
+      }
+      var data = await res.json();
+      if (!res.ok) throw new Error(data.error || ('CV API request failed: ' + res.status));
+      return data;
+    }
+
+    function showCvEmptyState() {
+      var empty = document.getElementById('cvEmptyState');
+      var shell = document.getElementById('cvEditorShell');
+      if (empty) empty.hidden = false;
+      if (shell) shell.hidden = true;
+    }
+
+    function showCvEditor() {
+      var empty = document.getElementById('cvEmptyState');
+      var shell = document.getElementById('cvEditorShell');
+      if (empty) empty.hidden = true;
+      if (shell) shell.hidden = false;
+    }
+
+    function renderCvVersionList() {
+      var list = document.getElementById('cvVersionList');
+      if (!list) return;
+      if (!cvState.versions.length) {
+        list.innerHTML = '<div class="cv-status-line">אין עדיין גרסאות CV.</div>';
+        return;
+      }
+      list.innerHTML = cvState.versions.map(function(v) {
+        var active = v.id === cvState.activeId ? ' active' : '';
+        var missing = v.baselineStatus && v.baselineStatus.missing && v.baselineStatus.missing.length
+          ? 'חסר: ' + v.baselineStatus.missing.map(function(k) { return cvMissingLabels[k] || k; }).join(', ')
+          : 'מוכן ליצירה';
+        return '<button class="cv-version-card' + active + '" data-cv-id="' + escHtml(v.id) + '" type="button"><strong>' + escHtml(v.name || 'קורות חיים') + '</strong><span>' + escHtml(v.headline || missing) + '</span></button>';
+      }).join('');
+      list.querySelectorAll('[data-cv-id]').forEach(function(btn) {
+        btn.addEventListener('click', async function() { if (await saveCvIfDirty()) loadCvVersion(btn.dataset.cvId); });
+      });
+    }
+
+    // The editor is refilled from the server on every switch, so unsaved typing
+    // has to be stored first. Returns false when that failed.
+    async function saveCvIfDirty() {
+      return cvState.dirty ? saveActiveCvVersion() : true;
+    }
+
+    async function createCvVersion() {
+      if (!(await saveCvIfDirty())) return;
+      try {
+        var version = await fetchCvJson('/api/cv-versions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: 'קורות חיים', cvData: {} })
+        });
+        cvState.activeId = version.id;
+        cvState.active = version;
+        await loadCvVersions();
+      } catch (err) {
+        console.error('CV version create failed:', err);
+        alert(err.message || 'שגיאה ביצירת גרסת CV');
+      }
+    }
+
+    async function loadCvVersion(id) {
+      try {
+        cvState.active = await fetchCvJson('/api/cv-versions/' + encodeURIComponent(id));
+        cvState.activeId = id;
+        renderCvVersionList();
+        fillCvEditor(cvState.active);
+        showCvEditor();
+      } catch (err) {
+        console.error('CV version load failed:', err);
+        showCvEmptyState();
+      }
+    }
+
+    function addCvLinkRow(label, url) {
+      var rows = document.getElementById('cvLinksRows');
+      if (!rows) return;
+      var row = document.createElement('div');
+      row.className = 'cv-link-row';
+      row.innerHTML = '<input data-part="label" type="text" placeholder="LinkedIn / GitHub / תיק עבודות">' +
+        '<input data-part="url" type="text" dir="ltr" placeholder="https://...">' +
+        '<button class="cv-action-btn small" type="button">הסר</button>';
+      row.querySelector('[data-part="label"]').value = label || '';
+      row.querySelector('[data-part="url"]').value = url || '';
+      row.querySelector('button').addEventListener('click', function() { row.remove(); cvState.dirty = true; updateCvBaselineUi(); });
+      row.querySelectorAll('input').forEach(function(input) { input.addEventListener('input', updateCvBaselineUi); });
+      rows.appendChild(row);
+    }
+
+    function fillCvEditor(version) {
+      var cv = version.cvData || {};
+      var nameInput = document.getElementById('cvVersionName');
+      if (nameInput) nameInput.value = version.name || '';
+      document.querySelectorAll('[data-cv-basic]').forEach(function(el) {
+        el.value = cv[el.dataset.cvBasic] || '';
+      });
+      var profile = document.getElementById('cvProfile');
+      if (profile) profile.value = cv.profile || '';
+      var rows = document.getElementById('cvLinksRows');
+      if (rows) rows.innerHTML = '';
+      var links = Array.isArray(cv.links) && cv.links.length ? cv.links : [
+        { label: 'LinkedIn', url: '' },
+        { label: 'GitHub', url: '' },
+        { label: 'תיק עבודות', url: '' }
+      ];
+      links.forEach(function(link) { addCvLinkRow(link.label || '', link.url || ''); });
+      var sections = document.getElementById('cvSectionsText');
+      if (sections) sections.value = formatCvSectionsForWorkspace(cv.sections);
+      var skills = document.getElementById('cvSkillsText');
+      if (skills) skills.value = formatCvSkills(cv.skills);
+      var languages = document.getElementById('cvLanguagesText');
+      if (languages) languages.value = Array.isArray(cv.languages) ? cv.languages.join('\n') : '';
+      cvState.dirty = false;
+      updateCvBaselineUi();
+    }
+
+    function parseCvSectionsFromWorkspace(value) {
+      return (value || '').split('\n').map(function(line) { return line.trim(); }).filter(Boolean).reduce(function(acc, line) {
+        var parts = line.split('|').map(function(p) { return p.trim(); });
+        if (parts.length >= 5) {
+          var title = parts[0];
+          var section = acc.find(function(s) { return s.title === title; });
+          if (!section) { section = { title: title, items: [] }; acc.push(section); }
+          section.items.push({ title: parts[1], organization: parts[2], dates: parts[3], bullets: parts.slice(4).join(' | ').split(';').map(function(v) { return v.trim(); }).filter(Boolean) });
+        } else if (parts.length >= 2) {
+          var simple = acc.find(function(s) { return s.title === parts[0]; });
+          if (!simple) { simple = { title: parts[0], items: [] }; acc.push(simple); }
+          simple.items.push(parts.slice(1).join(' | '));
+        }
+        return acc;
+      }, []);
+    }
+
+    function formatCvSectionsForWorkspace(sections) {
+      return (Array.isArray(sections) ? sections : []).flatMap(function(section) {
+        return (Array.isArray(section.items) ? section.items : []).map(function(item) {
+          if (typeof item === 'string') return [section.title, item].filter(Boolean).join(' | ');
+          var bullets = Array.isArray(item.bullets) ? item.bullets.join('; ') : '';
+          return [section.title, item.title, item.organization, item.dates || item.date, bullets].filter(Boolean).join(' | ');
+        });
+      }).join('\n');
+    }
+
+    function getCvDataFromWorkspace() {
+      var cv = {};
+      document.querySelectorAll('[data-cv-basic]').forEach(function(el) { cv[el.dataset.cvBasic] = el.value.trim(); });
+      cv.links = Array.from(document.querySelectorAll('#cvLinksRows .cv-link-row')).map(function(row) {
+        return {
+          label: row.querySelector('[data-part="label"]').value.trim(),
+          url: row.querySelector('[data-part="url"]').value.trim()
+        };
+      }).filter(function(link) { return link.label || link.url; });
+      cv.profile = (document.getElementById('cvProfile') || {}).value?.trim() || '';
+      cv.sections = parseCvSectionsFromWorkspace((document.getElementById('cvSectionsText') || {}).value || '');
+      cv.skills = parseCvSkills((document.getElementById('cvSkillsText') || {}).value || '');
+      cv.languages = ((document.getElementById('cvLanguagesText') || {}).value || '').split('\n').map(function(v) { return v.trim(); }).filter(Boolean);
+      return cv;
+    }
+
+    function getLocalCvBaseline(cv) {
+      var missing = [];
+      if (!cv.fullName) missing.push('fullName');
+      if (!cv.headline) missing.push('headline');
+      if (!cv.profile) missing.push('profile');
+      if (!cv.sections || !cv.sections.some(function(s) { return s.items && s.items.length; })) missing.push('sections');
+      return { complete: missing.length === 0, missing: missing };
+    }
+
+    function updateCvBaselineUi() {
+      var cv = getCvDataFromWorkspace();
+      var status = getLocalCvBaseline(cv);
+      var statusEl = document.getElementById('cvBaselineStatus');
+      var list = document.getElementById('cvBaselineChecklist');
+      var generateBtn = document.getElementById('cvGenerateBtn');
+      if (statusEl) statusEl.textContent = status.complete ? 'ה-CV מוכן ליצירת DOCX.' : 'חסרים פרטים בסיסיים לפני יצירה.';
+      if (generateBtn) generateBtn.disabled = !status.complete;
+      if (list) {
+        list.innerHTML = Object.keys(cvMissingLabels).map(function(key) {
+          var ok = !status.missing.includes(key);
+          return '<span class="cv-check' + (ok ? ' ok' : '') + '">' + (ok ? '✓ ' : '• ') + cvMissingLabels[key] + '</span>';
+        }).join('');
+      }
+    }
+
+    async function saveActiveCvVersion() {
+      if (!cvState.activeId) return false;
+      var body = {
+        name: (document.getElementById('cvVersionName') || {}).value || 'קורות חיים',
+        cvData: getCvDataFromWorkspace()
+      };
+      try {
+        cvState.active = await fetchCvJson('/api/cv-versions/' + encodeURIComponent(cvState.activeId), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        await loadCvVersions();
+        return true;
+      } catch (err) {
+        console.error('CV version save failed:', err);
+        alert(err.message || 'שגיאה בשמירת CV');
+        return false;
+      }
+    }
+
+    async function runCvIntake() {
+      if (!cvState.activeId) return;
+      var text = (document.getElementById('cvIntakeText') || {}).value || '';
+      var form = new FormData();
+      form.append('text', text);
+      cvState.pendingFiles.forEach(function(file) { form.append('files', file); });
+      if (!text.trim() && cvState.pendingFiles.length === 0) return alert('צריך להדביק טקסט או לצרף קובץ / צילום מסך');
+      var btn = document.getElementById('cvRunIntakeBtn');
+      if (!(await saveCvIfDirty())) return;
+      if (btn) { btn.disabled = true; btn.textContent = 'מנתח...'; }
+      try {
+        var data = await fetchCvJson('/api/cv-versions/' + encodeURIComponent(cvState.activeId) + '/intake', { method: 'POST', body: form });
+        cvState.pendingFiles = [];
+        var fileInput = document.getElementById('cvIntakeFiles');
+        if (fileInput) fileInput.value = '';
+        var status = document.getElementById('cvFileStatus');
+        if (status) status.textContent = data.extraction?.sourceSummary || 'הנתונים עודכנו';
+        var intake = document.getElementById('cvIntakeText');
+        if (intake) intake.value = '';
+        cvState.active = data.version;
+        fillCvEditor(data.version);
+        await loadCvVersions();
+      } catch (err) {
+        alert(err.message || 'שגיאה בניתוח CV');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'נתח והשלם'; }
+      }
+    }
+
+    async function generateActiveCv() {
+      if (!cvState.activeId) return;
+      var saved = await saveActiveCvVersion();
+      if (!saved) return;
+      var cvData = getCvDataFromWorkspace();
+      var res = await fetch('/api/cv-versions/' + encodeURIComponent(cvState.activeId) + '/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cvData: cvData })
+      });
+      if (!res.ok) {
+        var err = await res.json().catch(function() { return {}; });
+        return alert(err.error || 'שגיאה ביצירת CV');
+      }
+      var blob = await res.blob();
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'cv.docx';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function() { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      await loadCvVersions();
+    }
 
     // ══════════════════════════════════════
     // DASHBOARD
@@ -13175,6 +13844,8 @@
     if (dashAddClient) dashAddClient.addEventListener('click', function() { openAddClientModal(); });
     var dashAddProject = document.getElementById('dashAddProject');
     if (dashAddProject) dashAddProject.addEventListener('click', function() { openAddProjectModal(); });
+    var dashOpenCv = document.getElementById('dashOpenCv');
+    if (dashOpenCv) dashOpenCv.addEventListener('click', function() { navigate('cv'); });
     var dashNewDoc = document.getElementById('dashNewDoc');
     if (dashNewDoc) dashNewDoc.addEventListener('click', function() {
       // If there are projects, open the most recent one; otherwise prompt to create a project first
@@ -13191,6 +13862,10 @@
     document.querySelectorAll('.dash-doc-type').forEach(function(btn) {
       btn.addEventListener('click', function() {
         var requestedDocType = btn.dataset.docType || 'quote';
+        if (requestedDocType === 'cv') {
+          navigate('cv');
+          return;
+        }
         var projects = window._allProjects || [];
         if (projects.length > 0) {
           var p = projects[0];
@@ -13335,7 +14010,7 @@
         window._allProjects = projRes.projects || [];
 
         // 1. If URL explicitly says a hub view → go there
-        if (urlView === 'home' || urlView === 'clients' || urlView === 'projects') {
+        if (['home', 'clients', 'projects', 'cv'].includes(urlView)) {
           navigate(urlView);
           return;
         }
