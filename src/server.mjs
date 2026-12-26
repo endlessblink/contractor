@@ -23,6 +23,7 @@ import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, 
 import { homedir } from 'os';
 import multer from 'multer';
 import { generateDocument } from './generate-quote.mjs';
+import { renderPreviewHTML } from './render-preview.mjs';
 import mammoth from 'mammoth';
 import { exec, execSync } from 'child_process';
 import { createRequire } from 'module';
@@ -2079,6 +2080,82 @@ app.post('/api/chat', async (req, res) => {
   res.end();
 });
 
+// The one mapping from the form's fields to document data, used by the preview and the Word file
+function buildDocumentData(raw) {
+  // Map frontend field names to generateDocument() expected format
+  const docTypeMap = { quote: 'quote', order: 'workOrder', contract: 'contract', cv: 'cv' };
+  const paymentLabels = {
+    two: [
+      { percentage: 35, description: 'מקדמה בתחילת עבודה' },
+      { percentage: 65, description: 'תשלום סופי עם סיום הפרויקט' },
+    ],
+    three: [
+      { percentage: 40, description: 'מקדמה בתחילת עבודה' },
+      { percentage: 30, description: 'תשלום שני באמצע הפרויקט' },
+      { percentage: 30, description: 'תשלום סופי עם סיום הפרויקט' },
+    ],
+  };
+
+  let installments = [];
+  if (raw.paymentTerms) {
+    if (raw.paymentTerms.type === 'custom') {
+      // An installment is a percentage, or an object that also has its own description
+      installments = (raw.paymentTerms.installments || []).map((installment, i) => ({
+        percentage: Number(installment?.percentage ?? installment) || 0,
+        description: installment?.description || `תשלום ${i + 1}`,
+      })).filter(installment => installment.percentage > 0);
+    } else {
+      installments = paymentLabels[raw.paymentTerms.type] || [];
+    }
+  }
+
+  const data = {
+    clientName: raw.clientName || '',
+    clientCompany: raw.clientCompany || '',
+    documentType: docTypeMap[raw.docType] || raw.documentType || 'quote',
+    projectDescription: raw.projectDescription || '',
+    serviceDetails: raw.serviceDetails || '',
+    cvData: raw.cvData || null,
+    pricingItems: (raw.pricing || raw.pricingItems || []).map(item => ({
+      description: item.desc || item.description || '',
+      quantity: item.qty || item.quantity || 1,
+      unitPrice: item.price || item.unitPrice || 0,
+      option: item.option || '',
+    })),
+    paymentTerms: {
+      type: raw.paymentTerms?.type || 'two',
+      installments,
+    },
+    timeline: raw.timeline || '',
+    generalNotes: [raw.notes || raw.generalNotes || '', raw.paymentNotes || ''].filter(Boolean).join('\n'),
+    serviceType: raw.serviceType || '',
+    selectedClauses: raw.selectedClauses || null,
+    clauseEdits: raw.clauseEdits || {},
+    documentDate: raw.documentDate || null,
+  };
+
+  // Clear content for disabled sections
+  const disabled = new Set(raw.disabledSections || []);
+  if (disabled.has('pricing')) {
+    data.pricingItems = [];
+  }
+  if (disabled.has('payment')) {
+    data.paymentTerms = { type: 'none', installments: [] };
+  }
+  if (disabled.has('timeline')) {
+    data.timeline = '';
+  }
+  if (disabled.has('notes')) {
+    data.generalNotes = '';
+  }
+
+  // Date as DD.MM.YY
+  const docDate = raw.documentDate ? new Date(raw.documentDate + 'T00:00:00') : new Date();
+  data.date = `${docDate.getDate()}.${docDate.getMonth() + 1}.${String(docDate.getFullYear()).slice(-2)}`;
+
+  return { ...data, userProfile, clausesDb };
+}
+
 // ─── New endpoint: POST /api/generate-document ────────────────────────────────
 
 app.post('/api/generate-document', async (req, res) => {
@@ -2089,72 +2166,8 @@ app.post('/api/generate-document', async (req, res) => {
       return res.status(400).json({ error: 'Request body must be a JSON object with document data' });
     }
 
-    // Map frontend field names to generateDocument() expected format
-    const docTypeMap = { quote: 'quote', order: 'workOrder', contract: 'contract', cv: 'cv' };
-    const paymentLabels = {
-      two: [
-        { percentage: 35, description: 'מקדמה בתחילת עבודה' },
-        { percentage: 65, description: 'תשלום סופי עם סיום הפרויקט' },
-      ],
-      three: [
-        { percentage: 40, description: 'מקדמה בתחילת עבודה' },
-        { percentage: 30, description: 'תשלום שני באמצע הפרויקט' },
-        { percentage: 30, description: 'תשלום סופי עם סיום הפרויקט' },
-      ],
-    };
-
-    let installments = [];
-    if (raw.paymentTerms) {
-      if (raw.paymentTerms.type === 'custom') {
-        installments = (raw.paymentTerms.installments || []).map((pct, i) => ({
-          percentage: pct,
-          description: `תשלום ${i + 1}`,
-        }));
-      } else {
-        installments = paymentLabels[raw.paymentTerms.type] || [];
-      }
-    }
-
-    const data = {
-      clientName: raw.clientName || '',
-      clientCompany: raw.clientCompany || '',
-      documentType: docTypeMap[raw.docType] || raw.documentType || 'quote',
-      projectDescription: raw.projectDescription || '',
-      serviceDetails: raw.serviceDetails || '',
-      cvData: raw.cvData || null,
-      pricingItems: (raw.pricing || raw.pricingItems || []).map(item => ({
-        description: item.desc || item.description || '',
-        quantity: item.qty || item.quantity || 1,
-        unitPrice: item.price || item.unitPrice || 0,
-        option: item.option || '',
-      })),
-      paymentTerms: {
-        type: raw.paymentTerms?.type || 'two',
-        installments,
-      },
-      timeline: raw.timeline || '',
-      generalNotes: raw.notes || raw.generalNotes || '',
-      serviceType: raw.serviceType || '',
-      selectedClauses: raw.selectedClauses || null,
-      clauseEdits: raw.clauseEdits || {},
-      documentDate: raw.documentDate || null,
-    };
-
-    // Clear content for disabled sections
-    const disabled = new Set(raw.disabledSections || []);
-    if (disabled.has('pricing')) {
-      data.pricingItems = [];
-    }
-    if (disabled.has('payment')) {
-      data.paymentTerms = { type: 'none', installments: [] };
-    }
-    if (disabled.has('timeline')) {
-      data.timeline = '';
-    }
-    if (disabled.has('notes')) {
-      data.generalNotes = '';
-    }
-
+    const data = buildDocumentData(raw);
+    const buffer = await generateDocument({ ...data });
 
     // Build a descriptive Hebrew filename
     const typeNames = { quote: 'הצעת מחיר', contract: 'חוזה', workOrder: 'הזמנת עבודה', cv: 'קורות חיים' };
@@ -2165,12 +2178,6 @@ app.post('/api/generate-document', async (req, res) => {
     // Short project description (first meaningful chunk, max ~40 chars)
     let shortDesc = projectDesc.split(/[.\n,]/)[0].trim();
     if (shortDesc.length > 40) shortDesc = shortDesc.slice(0, 40).trim();
-
-    // Format date as DD.MM.YY
-    const docDate = raw.documentDate ? new Date(raw.documentDate + 'T00:00:00') : new Date();
-    const dateStr = `${docDate.getDate()}.${docDate.getMonth() + 1}.${String(docDate.getFullYear()).slice(-2)}`;
-
-    const buffer = await generateDocument({ ...data, date: dateStr, userProfile, clausesDb });
 
     // Determine save path first (needed for sequence number)
     let savePath = OUTPUT_DIR;
@@ -2191,7 +2198,7 @@ app.post('/api/generate-document', async (req, res) => {
     const parts = [docTypeName];
     if (shortDesc) parts.push(shortDesc);
     if (clientName) parts.push(`עבור ${clientName}`);
-    parts.push(dateStr);
+    parts.push(data.date);
 
     // Clean filename: allow Hebrew, digits, spaces, hyphens, dots
     const buildFilename = (n) => [...parts, String(n)].join(' - ')
@@ -2237,6 +2244,22 @@ app.post('/api/generate-document', async (req, res) => {
   } catch (err) {
     console.error('Document generation error:', err);
     res.status(500).json({ error: err.message || 'Failed to generate document' });
+  }
+});
+
+// ─── Endpoint: POST /api/preview-document ────────────────────────────────────
+// Same data as the Word file, rendered as HTML. Saves nothing.
+
+app.post('/api/preview-document', (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object') {
+      return res.status(400).json({ error: 'Request body must be a JSON object with document data' });
+    }
+    const data = buildDocumentData(req.body);
+    res.type('html').send(renderPreviewHTML(data, { clausesDb }));
+  } catch (err) {
+    console.error('Document preview error:', err);
+    res.status(500).json({ error: err.message || 'Failed to render preview' });
   }
 });
 

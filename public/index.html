@@ -3287,6 +3287,10 @@
       border-radius: 14px; width: 420px; max-width: 90vw;
       box-shadow: 0 20px 60px rgba(0,0,0,0.4);
     }
+    .hub-modal.doc-preview-modal { width: 860px; height: 90vh; display: flex; flex-direction: column; }
+    .doc-preview-modal iframe {
+      flex: 1; margin: 16px 24px 24px; border: 1px solid var(--border); border-radius: 8px; background: #fff;
+    }
     .hub-modal-header {
       display: flex; justify-content: space-between; align-items: center;
       padding: 20px 24px 0; direction: rtl;
@@ -6305,6 +6309,17 @@
     </div>
   </div>
 
+  <!-- ── Document Preview Modal ── -->
+  <div class="hub-modal-overlay" id="docPreviewModal" style="display:none">
+    <div class="hub-modal doc-preview-modal" role="dialog" aria-modal="true" aria-label="תצוגה מקדימה">
+      <div class="hub-modal-header">
+        <h3>תצוגה מקדימה</h3>
+        <button class="hub-modal-close" data-close-modal="docPreviewModal" aria-label="סגור">&times;</button>
+      </div>
+      <iframe id="docPreviewFrame" sandbox="" title="תצוגה מקדימה של המסמך"></iframe>
+    </div>
+  </div>
+
   <!-- ── Edit Client Modal ── -->
   <div class="hub-modal-overlay" id="editClientModal" style="display:none">
     <div class="hub-modal">
@@ -8693,32 +8708,13 @@
     const docError     = document.getElementById('docError');
     const docErrorText = document.getElementById('docErrorText');
 
-    docForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-
-      docSuccess.classList.remove('visible');
-      docError.classList.remove('visible');
-
+    // What the form currently holds, as the server expects it. Used by the preview and the Word file.
+    function buildDocumentPayload() {
       const formData = new FormData(docForm);
       const docType = formData.get('docType');
       const cvData = docType === 'cv' ? syncCvEditorToGenericFields() : (window._cvData || null);
       const clientName = docType === 'cv' ? (cvData.fullName || '') : (formData.get('clientName') || '');
       const projectDescription = docType === 'cv' ? (cvData.headline || 'קורות חיים') : (formData.get('projectDescription') || '');
-
-      if (!clientName.trim()) {
-        docErrorText.textContent = docType === 'cv' ? 'נא למלא שם מלא בקורות החיים' : 'נא למלא שם לקוח';
-        docError.classList.add('visible');
-        return;
-      }
-
-      if (!projectDescription.trim()) {
-        docErrorText.textContent = 'נא למלא תיאור פרויקט';
-        docError.classList.add('visible');
-        return;
-      }
-
-      generateBtn.classList.add('loading');
-      generateBtn.disabled = true;
 
       // Build payment terms data
       const paymentMode = formData.get('paymentStructure');
@@ -8738,7 +8734,7 @@
         };
       }
 
-      const payload = {
+      return {
         clientName:         clientName.trim(),
         clientCompany:      (formData.get('clientCompany') || '').trim(),
         docType,
@@ -8757,6 +8753,50 @@
         clauseEdits:        getClauseEdits(),
         disabledSections:   Array.from(document.querySelectorAll('[data-section-toggle]:not(:checked)')).map(el => el.dataset.sectionToggle),
       };
+    }
+
+    // ── Preview ──
+    const previewModal = document.getElementById('docPreviewModal');
+    const previewFrame = document.getElementById('docPreviewFrame');
+    document.getElementById('togglePreview').addEventListener('click', async () => {
+      try {
+        const response = await fetch('/api/preview-document', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildDocumentPayload()),
+        });
+        if (!response.ok) throw new Error(`Server error ${response.status}`);
+        previewFrame.srcdoc = await response.text();
+        previewModal.style.display = 'flex';
+      } catch (err) {
+        console.error('Preview error:', err);
+        showError('התצוגה המקדימה נכשלה. ודאו שהאפליקציה פועלת.');
+      }
+    });
+
+    docForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+
+      docSuccess.classList.remove('visible');
+      docError.classList.remove('visible');
+
+      const payload = buildDocumentPayload();
+      const { docType, clientName, projectDescription } = payload;
+
+      if (!clientName) {
+        docErrorText.textContent = docType === 'cv' ? 'נא למלא שם מלא בקורות החיים' : 'נא למלא שם לקוח';
+        docError.classList.add('visible');
+        return;
+      }
+
+      if (!projectDescription) {
+        docErrorText.textContent = 'נא למלא תיאור פרויקט';
+        docError.classList.add('visible');
+        return;
+      }
+
+      generateBtn.classList.add('loading');
+      generateBtn.disabled = true;
 
       try {
         const response = await fetch('/api/generate-document', {

@@ -61,6 +61,24 @@ describe('generated document uses the user\'s own data', () => {
     assert.match(await text(await generate()), /3\.2\.27/);
   });
 
+  it('shows the same installments and payment notes in the preview and the Word file', async () => {
+    const fields = {
+      paymentTerms: { type: 'custom', installments: [{ percentage: 60, description: 'בחתימה' }, 40, 0] },
+      paymentNotes: 'שוטף + 30',
+    };
+    const res = await fetch(`${server.baseUrl}/api/preview-document`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ docType: 'contract', clientName: 'לקוח', projectDescription: 'פרויקט', ...fields }),
+    });
+    for (const shown of [await res.text(), await text(await generate(fields))]) {
+      assert.match(shown, /בחתימה/);
+      assert.match(shown, /תשלום 2/);
+      assert.doesNotMatch(shown, /תשלום 3/);
+      assert.match(shown, /שוטף \+ 30/);
+    }
+  });
+
   it('puts the uploaded logo in the footer', async () => {
     const form = new FormData();
     form.append('logo', new Blob([LOGO], { type: 'image/png' }), 'logo.png');
