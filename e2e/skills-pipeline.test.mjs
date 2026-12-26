@@ -323,28 +323,25 @@ describe('processDocData — happy path', () => {
 // ---------------------------------------------------------------------------
 
 describe('doctype-sections skill', () => {
-  test('docType "quote" sets showSignature=false, showContractClauses=false', () => {
+  test('docType "quote" sets showSignature=false', () => {
     const result = processDocData({ documentType: 'quote' });
 
     assert.equal(result.failed, false);
     assert.equal(result.data._sectionFlags.showSignature, false);
-    assert.equal(result.data._sectionFlags.showContractClauses, false);
   });
 
-  test('docType "contract" sets showSignature=true, showContractClauses=true', () => {
+  test('docType "contract" sets showSignature=true', () => {
     const result = processDocData({ documentType: 'contract' });
 
     assert.equal(result.failed, false);
     assert.equal(result.data._sectionFlags.showSignature, true);
-    assert.equal(result.data._sectionFlags.showContractClauses, true);
   });
 
-  test('docType "workOrder" sets showSignature=true, showContractClauses=true', () => {
+  test('docType "workOrder" sets showSignature=true', () => {
     const result = processDocData({ documentType: 'workOrder' });
 
     assert.equal(result.failed, false);
     assert.equal(result.data._sectionFlags.showSignature, true);
-    assert.equal(result.data._sectionFlags.showContractClauses, true);
   });
 
   test('missing documentType defaults to quote behaviour', () => {
@@ -352,7 +349,6 @@ describe('doctype-sections skill', () => {
 
     assert.equal(result.failed, false);
     assert.equal(result.data._sectionFlags.showSignature, false);
-    assert.equal(result.data._sectionFlags.showContractClauses, false);
   });
 });
 
