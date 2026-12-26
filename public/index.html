@@ -9036,7 +9036,8 @@
       }
     }
 
-    refreshDocsBtn.addEventListener('click', loadDocuments);
+    // loadDocuments is replaced below by a project-aware version, so look it up on every click
+    refreshDocsBtn.addEventListener('click', () => loadDocuments());
 
     // Load documents on first visit if docs tab is active
     if (document.querySelector('.tab-btn[data-tab="docs"]')?.classList.contains('active')) {
@@ -10608,8 +10609,9 @@
 
         // Pass projectId into download URLs
         const dlSuffix = currentProjectId ? `?projectId=${encodeURIComponent(currentProjectId)}` : '';
+        const noGeneratedMsg = currentProjectId ? 'לא נמצאו מסמכים שנוצרו' : 'פתח פרויקט כדי לראות את המסמכים שנוצרו בו';
 
-        renderFileList(generatedFilesList, data.generated || [], 'output', 'לא נמצאו מסמכים שנוצרו', { downloadSuffix: dlSuffix });
+        renderFileList(generatedFilesList, data.generated || [], 'output', noGeneratedMsg, { downloadSuffix: dlSuffix });
         renderFileList(uploadedFilesList, data.uploaded || [], 'uploads', 'לא הועלו קבצים עדיין', { downloadSuffix: dlSuffix });
 
         if (refsRes.ok) {
@@ -10626,7 +10628,11 @@
 
     // Replace the global loadDocuments reference
     // Since loadDocuments is used in switchTab and other places, we override it
-    loadDocuments = window.loadDocumentsProjectAware;
+    loadDocuments = function() {
+      // Uploaded files are kept with the reference documents, which have their own list
+      if (window._loadKbReferences) window._loadKbReferences();
+      return window.loadDocumentsProjectAware();
+    };
 
     /* ══════════════════════════════════════
        MODIFY uploadFiles FOR PROJECTS
@@ -11086,6 +11092,7 @@
     }
 
     // ── Initialize ──
+    window._loadKbReferences = loadKbReferences;
     loadKbReferences();
     loadKbStats();
     loadPendingExtractions();
@@ -12118,6 +12125,7 @@
         ls.className = 'learn-status';
       }
       if (docsOverlay) docsOverlay.classList.add('visible');
+      loadDocuments();
     }
     window._openDocs = openDocs;
     function closeDocs() { if (docsOverlay) docsOverlay.classList.remove('visible'); }
