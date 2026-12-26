@@ -52,7 +52,6 @@
       "assets/**/*",
       "skills/**/*",
       "knowledge/clauses-db.sample.json",
-      "data/references/**/*",
       "data/user-profile.example.json"
     ],
     "targets": [
