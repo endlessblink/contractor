@@ -68,3 +68,12 @@ test('switching away before a project has loaded mixes nothing', async ({ page, 
   expect(await stored(request, slow)).toEqual({ description: 'content of slow', chat });
   expect(await stored(request, fast)).toEqual({ description: 'content of fast', chat });
 });
+
+test('the save button does not say "saved" when the server refuses the save', async ({ page, request }) => {
+  const id = await savedProject(request, 'Refused save', 'real content');
+  await page.goto(`/?view=document&project=${id}&doc=quote`);
+  await expect(page.locator('[name="projectDescription"]')).toHaveValue('real content');
+  await page.route(`**/api/projects/${id}/form`, route => route.fulfill({ status: 500, json: { error: 'x' } }));
+  await page.locator('#saveFormBtn').click();
+  await expect(page.locator('#saveFormBtn')).toContainText('שגיאה');
+});
