@@ -7817,6 +7817,9 @@
     function renderClauseCategories() {
       if (!clausesDbCache || !clausesDbCache.clauses) return;
 
+      // Every clause is drawn with its original text, so edits from the previous document must not linger
+      clauseEdits.clear();
+
       // Remove old rendered categories (keep the <p> instruction)
       clausesCategoriesContainer.querySelectorAll('.clause-category').forEach(el => el.remove());
 
@@ -7870,7 +7873,7 @@
           cb.type = 'checkbox';
           cb.dataset.clauseId = clause.id;
           cb.dataset.category = catKey;
-          cb.checked = clause.required; // Required clauses start checked
+          cb.defaultChecked = Boolean(clause.required); // Required clauses start checked, also after a form reset
           // Required clauses are NOT locked — users can uncheck if not relevant to this project
 
           // Update master toggle when individual changes
@@ -8749,7 +8752,8 @@
         notes:              (formData.get('notes') || '').trim(),
         documentDate:       formData.get('documentDate') || '',
         serviceType:        document.getElementById('templateSelect')?.value || '',
-        selectedClauses:    getSelectedClauseIds(),
+        // null = the clause list isn't on screen, so the server picks the defaults
+        selectedClauses:    clausesCategoriesContainer.querySelector('.clause-item') ? getSelectedClauseIds() : null,
         clauseEdits:        getClauseEdits(),
         disabledSections:   Array.from(document.querySelectorAll('[data-section-toggle]:not(:checked)')).map(el => el.dataset.sectionToggle),
       };
@@ -9907,6 +9911,11 @@
         const body = toggle.closest('.form-section').querySelector('.form-section-body');
         if (body) body.style.display = '';
       });
+      // Start the clauses over, so the next document doesn't inherit another one's edits and choices
+      window._pendingClauseState = null;
+      window._clauseRecommendations = null;
+      userClauseOverrides.clear();
+      if (clausesDbCache) renderClauseCategories();
       // Update clause visibility for current doc type
       updateClausesSectionVisibility();
       updateDocTypeUi();

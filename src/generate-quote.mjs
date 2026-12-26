@@ -20,7 +20,7 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { IS_PKG, resolveData } from "./app-paths.mjs";
+import { IS_PKG, USER_DATA_DIR, resolveData } from "./app-paths.mjs";
 import { processDocData } from "./shared/doc-skills/index.mjs";
 import { parseServiceDetails, stripBullet, isOptionMetaLine } from "./shared/doc-skills/service-options.mjs";
 
@@ -398,12 +398,14 @@ export async function generateDocument(data) {
 
   const language = userProfile.language || 'he';
 
-  // Load clauses database for contracts
-  let clausesDb = null;
-  try {
-    const dbPath = path.join(PROJECT_DIR, 'knowledge', 'clauses-db.json');
-    clausesDb = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
-  } catch { /* clauses DB not available */ }
+  // The server passes the clause database it is using; a standalone run reads the repository's
+  let clausesDb = data.clausesDb || null;
+  if (!clausesDb) {
+    try {
+      const dbPath = path.join(PROJECT_DIR, 'knowledge', 'clauses-db.json');
+      clausesDb = JSON.parse(fs.readFileSync(dbPath, 'utf-8'));
+    } catch { /* clauses DB not available */ }
+  }
 
   // Find the service template's relevant clause IDs (if serviceType is provided)
   let relevantClauseIds = null;
@@ -421,8 +423,8 @@ export async function generateDocument(data) {
       .filter(c => {
         // Must apply to this document type
         if (!c.appliesTo.includes(docTypeKey)) return false;
-        // If user explicitly selected clauses in the form, use that selection
-        if (selectedClauses && Array.isArray(selectedClauses) && selectedClauses.length > 0) {
+        // A selection from the form is final, also when every clause was unticked
+        if (Array.isArray(selectedClauses)) {
           return selectedClauses.includes(c.id);
         }
         // If we have a service template, filter by relevant clauses (but always include required ones)
@@ -440,7 +442,7 @@ export async function generateDocument(data) {
   }
 
   const logoPath = userProfile.logoPath
-    ? (path.isAbsolute(userProfile.logoPath) ? userProfile.logoPath : path.join(PROJECT_DIR, 'data', userProfile.logoPath))
+    ? (path.isAbsolute(userProfile.logoPath) ? userProfile.logoPath : path.join(USER_DATA_DIR, userProfile.logoPath))
     : DEFAULT_LOGO_PATH;
   let logoBuffer;
   try {

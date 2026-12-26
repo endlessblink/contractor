@@ -2155,7 +2155,6 @@ app.post('/api/generate-document', async (req, res) => {
       data.generalNotes = '';
     }
 
-    const buffer = await generateDocument({ ...data, userProfile });
 
     // Build a descriptive Hebrew filename
     const typeNames = { quote: 'הצעת מחיר', contract: 'חוזה', workOrder: 'הזמנת עבודה', cv: 'קורות חיים' };
@@ -2170,6 +2169,8 @@ app.post('/api/generate-document', async (req, res) => {
     // Format date as DD.MM.YY
     const docDate = raw.documentDate ? new Date(raw.documentDate + 'T00:00:00') : new Date();
     const dateStr = `${docDate.getDate()}.${docDate.getMonth() + 1}.${String(docDate.getFullYear()).slice(-2)}`;
+
+    const buffer = await generateDocument({ ...data, date: dateStr, userProfile, clausesDb });
 
     // Determine save path first (needed for sequence number)
     let savePath = OUTPUT_DIR;
@@ -2191,14 +2192,16 @@ app.post('/api/generate-document', async (req, res) => {
     if (shortDesc) parts.push(shortDesc);
     if (clientName) parts.push(`עבור ${clientName}`);
     parts.push(dateStr);
-    parts.push(String(seq));
 
     // Clean filename: allow Hebrew, digits, spaces, hyphens, dots
-    const filename = parts.join(' - ')
+    const buildFilename = (n) => [...parts, String(n)].join(' - ')
       .replace(/[^\w\u0590-\u05ff\s.\-]/g, '')
       .replace(/\s+/g, ' ')
       .trim() + '.docx';
 
+    // After a deletion the count can point at a number that is in use; never overwrite that file
+    while (existsSync(join(savePath, buildFilename(seq)))) seq++;
+    const filename = buildFilename(seq);
     const outputPath = join(savePath, filename);
 
     // Save to output directory
@@ -2518,7 +2521,8 @@ app.get('/api/download/:folder/:filename', (req, res) => {
     }
 
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
-    res.sendFile(filePath);
+    // The packaged app keeps its data in ~/.contractor, which sendFile hides by default as a dotfile
+    res.sendFile(filePath, { dotfiles: 'allow' });
   } catch (err) {
     console.error('Error serving file:', err);
     res.status(500).json({ error: err.message });
