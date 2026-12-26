@@ -1224,6 +1224,48 @@
       margin-inline-start: 2px;
     }
 
+    /* ── AI enhance ("✨ הרחב") button + preview ───────────────────── */
+    .enhance-btn {
+      font-family: inherit;
+      font-size: 0.68rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      margin-inline-start: 6px;
+      border-radius: 6px;
+      border: 1px solid var(--accent-border);
+      background: var(--accent-subtle);
+      color: var(--accent-text);
+      cursor: pointer;
+      vertical-align: middle;
+    }
+    .enhance-btn:hover { filter: brightness(1.08); }
+    .enhance-btn:disabled { opacity: 0.55; cursor: default; }
+    .enhance-preview {
+      margin-top: 6px;
+      border: 1px solid var(--accent-border);
+      border-radius: 8px;
+      background: var(--accent-subtle);
+      padding: 10px 12px;
+      font-size: 0.82rem;
+    }
+    .enhance-preview .enhance-preview-text {
+      white-space: pre-wrap;
+      line-height: 1.55;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+    }
+    .enhance-preview .enhance-preview-actions { display: flex; gap: 8px; }
+    .enhance-preview button {
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .enhance-preview .enhance-apply { border: 1px solid var(--accent-border); background: var(--accent-text); color: #fff; }
+    .enhance-preview .enhance-cancel { border: 1px solid var(--border); background: transparent; color: var(--text-secondary); }
+
     .field-group input,
     .field-group select,
     .field-group textarea {
@@ -5621,14 +5663,16 @@
               </div>
               <div class="field-row cols-1">
                 <div class="field-group project-copy-field">
-                  <label>תיאור הפרויקט <span class="required">*</span></label>
+                  <label>תיאור הפרויקט <span class="required">*</span> <button type="button" class="enhance-btn" data-enhance-field="projectDescription">✨ הרחב</button></label>
                   <textarea name="projectDescription" placeholder="תיאור קצר של הפרויקט..." rows="3"></textarea>
+                  <div class="enhance-preview" data-enhance-preview="projectDescription" style="display:none;"></div>
                 </div>
               </div>
               <div class="field-row cols-1">
                 <div class="field-group">
-                  <label>פירוט השירות</label>
+                  <label>פירוט השירות <button type="button" class="enhance-btn" data-enhance-field="serviceDetails">✨ הרחב</button></label>
                   <textarea name="serviceDetails" placeholder="פירוט מלא של השירות הניתן, הדרישות, ציפיות..." rows="4"></textarea>
+                  <div class="enhance-preview" data-enhance-preview="serviceDetails" style="display:none;"></div>
                 </div>
               </div>
             </div>
@@ -5852,8 +5896,9 @@
             <div class="form-section-body">
               <div class="field-row cols-1">
                 <div class="field-group">
-                  <label>פירוט לוח הזמנים</label>
+                  <label>פירוט לוח הזמנים <button type="button" class="enhance-btn" data-enhance-field="timeline">✨ הרחב</button></label>
                   <textarea name="timeline" placeholder="דוגמה: שלב א׳ — סקריפט ועיצוב: שבוע 1-2&#10;שלב ב׳ — הפקה: שבוע 3-5&#10;שלב ג׳ — עריכה ואספקה: שבוע 6-7" rows="4"></textarea>
+                  <div class="enhance-preview" data-enhance-preview="timeline" style="display:none;"></div>
                 </div>
               </div>
             </div>
@@ -8826,6 +8871,69 @@
     });
 
     // ── Review Form button ──
+    // ── AI "✨ הרחב" — expand a minimal field into polished Hebrew (preview/apply) ──
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.enhance-btn');
+      if (!btn) return;
+      const field = btn.dataset.enhanceField;
+      const textarea = docForm.querySelector(`[name="${field}"]`);
+      const preview = docForm.querySelector(`[data-enhance-preview="${field}"]`);
+      if (!textarea || !preview) return;
+      const text = (textarea.value || '').trim();
+      if (!text) { textarea.focus(); textarea.placeholder = 'כתוב משהו קצר קודם, ואז לחץ ✨ הרחב'; return; }
+
+      const original = btn.textContent;
+      btn.disabled = true; btn.textContent = '… מרחיב';
+      preview.style.display = 'none';
+      try {
+        const res = await fetch('/api/enhance-field', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ field, text, context: getFormState() }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.enhanced) throw new Error(data.error || 'נכשל');
+        // Another document may be open by now; the result belongs to the old text.
+        if (textarea.value.trim() !== text) return;
+
+        preview.innerHTML = '';
+        const textDiv = document.createElement('div');
+        textDiv.className = 'enhance-preview-text';
+        textDiv.textContent = data.enhanced;
+        const actions = document.createElement('div');
+        actions.className = 'enhance-preview-actions';
+        const applyBtn = document.createElement('button');
+        applyBtn.type = 'button'; applyBtn.className = 'enhance-apply'; applyBtn.textContent = '✓ החל';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button'; cancelBtn.className = 'enhance-cancel'; cancelBtn.textContent = 'בטל';
+        applyBtn.addEventListener('click', () => {
+          if (textarea.value.trim() !== text) {
+            textDiv.textContent = 'הטקסט השתנה בינתיים. לחץ שוב על ✨ הרחב.';
+            applyBtn.remove();
+            return;
+          }
+          textarea.value = data.enhanced;
+          textarea.dispatchEvent(new Event('input', { bubbles: true }));
+          textarea.dispatchEvent(new Event('change', { bubbles: true }));
+          preview.style.display = 'none';
+        });
+        cancelBtn.addEventListener('click', () => { preview.style.display = 'none'; });
+        actions.appendChild(applyBtn); actions.appendChild(cancelBtn);
+        preview.appendChild(textDiv); preview.appendChild(actions);
+        preview.style.display = '';
+      } catch (err) {
+        preview.innerHTML = '';
+        const errDiv = document.createElement('div');
+        errDiv.className = 'enhance-preview-text';
+        errDiv.style.color = '#ef4444';
+        errDiv.textContent = 'ההרחבה נכשלה: ' + (err.message || 'שגיאה') + ' (בדוק שחיבור ה-AI פעיל)';
+        preview.appendChild(errDiv);
+        preview.style.display = '';
+      } finally {
+        btn.disabled = false; btn.textContent = original;
+      }
+    });
+
     const reviewFormBtn = document.getElementById('reviewFormBtn');
     reviewFormBtn.addEventListener('click', async () => {
       // Switch to chat tab
