@@ -12,9 +12,10 @@ test('the reset button says what it removes, and keeps clients and projects', as
   let question = '';
   page.once('dialog', (dialog) => { question = dialog.message(); dialog.accept(); });
   const removed = page.waitForResponse((r) => r.url().endsWith('/api/demo-data'));
+  const reloaded = page.waitForEvent('load');
   await page.getByRole('button', { name: 'איפוס תצוגה ודוגמאות' }).click();
-  await removed.catch(() => {}); // the page reloads right after the request
-  await page.waitForLoadState('networkidle');
+  expect((await removed).ok()).toBe(true); // the page must not reload before this is done
+  await reloaded;
 
   expect(question).toContain('הלקוחות, הפרויקטים, המסמכים והפרופיל שלך יישארו');
   expect(JSON.stringify(await (await request.get('/api/clients')).json())).toContain(name);
