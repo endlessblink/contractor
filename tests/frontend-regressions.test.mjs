@@ -41,3 +41,11 @@ describe('frontend CV import regressions', () => {
     assert.ok(!indexHtml.includes("const analyzeSource = options.isReference ? 'references' : 'uploads';"), 'generated output files must not be analyzed as uploads');
   });
 });
+
+describe('VAT rate', () => {
+  it('is 18% and written in one place', () => {
+    assert.match(indexHtml, /const VAT_RATE = 0\.18;/);
+    assert.doesNotMatch(indexHtml, /מע"מ \(\d/, 'labels should show the shared rate, not their own number');
+    assert.doesNotMatch(indexHtml, /otal \* 0\.\d/, 'totals should use VAT_RATE');
+  });
+});
