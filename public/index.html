@@ -1121,7 +1121,7 @@
       padding-inline: 20px;
       border-radius: 10px;
       font-size: 0.88rem;
-      z-index: 200;
+      z-index: 1100; /* above the client and project modals (1000) */
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
     }
 
@@ -13209,6 +13209,21 @@
     if (dashAllClients) dashAllClients.addEventListener('click', function() { navigate('clients'); });
 
     // ── Modal submit handlers ──
+    // Sends a modal's data. On failure the modal stays open with what was typed, and the reason is shown.
+    function submitModal(modalId, method, url, body, onSaved) {
+      fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        .then(function(res) {
+          if (res.ok) { closeModal(modalId); onSaved(); return; }
+          showError(res.status === 409 ? 'כבר קיים לקוח בשם הזה' : 'השמירה נכשלה. נסו שוב.');
+        })
+        .catch(function() { showError('השמירה נכשלה. ודאו שהאפליקציה פועלת.'); });
+    }
+    function refreshCurrentView() {
+      if (navState.view === 'clients') renderClientsView();
+      else if (navState.view === 'projects') renderProjectsView();
+      else if (navState.view === 'home') renderDashboard();
+      else renderNavSidebar();
+    }
     var modalClientSubmit = document.getElementById('modalClientSubmit');
     if (modalClientSubmit) {
       modalClientSubmit.addEventListener('click', function() {
@@ -13221,15 +13236,7 @@
           email: document.getElementById('modalClientEmail').value.trim(),
           phone: document.getElementById('modalClientPhone').value.trim()
         };
-        fetch('/api/clients', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-          .then(function(res) {
-            if (res.ok) {
-              closeModal('addClientModal');
-              if (navState.view === 'clients') renderClientsView();
-              else if (navState.view === 'home') renderDashboard();
-              else renderNavSidebar();
-            }
-          });
+        submitModal('addClientModal', 'POST', '/api/clients', body, refreshCurrentView);
       });
     }
     var modalProjectSubmit = document.getElementById('modalProjectSubmit');
@@ -13239,15 +13246,7 @@
         if (!name) { document.getElementById('modalProjectName').focus(); return; }
         var clientSelectEl = document.getElementById('modalProjectClient');
         var selectedClientId = clientSelectEl ? clientSelectEl.value || null : navState.clientId;
-        fetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name, clientId: selectedClientId }) })
-          .then(function(res) {
-            if (res.ok) {
-              closeModal('addProjectModal');
-              if (navState.view === 'projects') renderProjectsView();
-              else if (navState.view === 'home') renderDashboard();
-              else renderNavSidebar();
-            }
-          });
+        submitModal('addProjectModal', 'POST', '/api/projects', { name: name, clientId: selectedClientId }, refreshCurrentView);
       });
     }
     var editClientSubmit = document.getElementById('editClientSubmit');
@@ -13262,8 +13261,7 @@
           email: document.getElementById('editClientEmail').value.trim(),
           phone: document.getElementById('editClientPhone').value.trim()
         };
-        fetch('/api/clients/' + navState.clientId, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-          .then(function() { closeModal('editClientModal'); if (navState.view === 'clients') renderClientsView(); else renderDashboard(); });
+        submitModal('editClientModal', 'PUT', '/api/clients/' + encodeURIComponent(navState.clientId), body, refreshCurrentView);
       });
     }
     var editClientDelete = document.getElementById('editClientDelete');
@@ -13281,8 +13279,7 @@
       renameProjectSubmit.addEventListener('click', function() {
         var name = document.getElementById('renameProjectName').value.trim();
         if (!name) { document.getElementById('renameProjectName').focus(); return; }
-        fetch('/api/projects/' + encodeURIComponent(navState.projectId), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name }) })
-          .then(function(res) { if (res.ok) { closeModal('renameProjectModal'); if (navState.view === 'projects') renderProjectsView(); else renderDashboard(); } });
+        submitModal('renameProjectModal', 'PUT', '/api/projects/' + encodeURIComponent(navState.projectId), { name: name }, refreshCurrentView);
       });
     }
 
