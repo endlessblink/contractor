@@ -6580,7 +6580,7 @@
           <div class="settings-about-actions">
             <button onclick="fetch('/api/user-profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupComplete:false})}).then(function(){var s=document.getElementById('settingsOverlay');if(s)s.style.display='none';showOnboarding();})">הצג אשף הגדרה</button>
             <button id="checkUpdateBtn" class="accent-btn" onclick="checkAndInstallUpdate()">בדוק עדכונים</button>
-            <button class="danger-btn" onclick="if(confirm('למחוק את כל הנתונים ולהתחיל מחדש?')){fetch('/api/user-profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupComplete:false})});fetch('/api/demo-data',{method:'DELETE'});localStorage.clear();location.reload();}">איפוס נתונים</button>
+            <button class="danger-btn" onclick="if(confirm('לאפס את העדפות התצוגה ולמחוק את הלקוח והפרויקט לדוגמה?\n\nהלקוחות, הפרויקטים, המסמכים והפרופיל שלך יישארו.')){Promise.allSettled([fetch('/api/user-profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupComplete:false})}),fetch('/api/demo-data',{method:'DELETE'})]).then(function(){localStorage.clear();location.reload();});}">איפוס תצוגה ודוגמאות</button>
           </div>
         </div>
 
