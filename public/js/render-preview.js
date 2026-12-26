@@ -410,6 +410,46 @@ var DocPreview = (() => {
     };
   }
 
+  // src/shared/doc-skills/service-options.mjs
+  var OPTION_LINE_RE = /^אופציה\s*(\d+)\s*[–—\-:]\s*(.*)/;
+  var OPTION_PREFIX_RE2 = /^אופציה\s*\d+\s*[–—\-:]\s*/;
+  var DETAIL_BULLET_RE = /^[•\-]\s*/;
+  var SENTENCE_SPLIT_RE = /(?<=\.)\s+/;
+  var OPTION_META_RE = /אופציו?ת.*לבחירה|יש לבחור/i;
+  function isOptionMetaLine(line) {
+    return OPTION_META_RE.test(line);
+  }
+  function parseServiceDetails(serviceDetails) {
+    const lines = String(serviceDetails || "").split("\n").filter((l) => l.trim());
+    const options = [];
+    const plainLines = [];
+    let currentOpt = null;
+    for (const line of lines) {
+      const optMatch = line.match(OPTION_LINE_RE);
+      if (optMatch) {
+        const title = optMatch[2].trim().replace(OPTION_PREFIX_RE2, "").trim();
+        const titleSentences = title.split(SENTENCE_SPLIT_RE).filter((s) => s.trim());
+        currentOpt = {
+          label: `\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${optMatch[1]}`,
+          title: titleSentences[0] || title,
+          details: titleSentences.slice(1)
+        };
+        options.push(currentOpt);
+      } else if (currentOpt) {
+        const cleaned = line.replace(DETAIL_BULLET_RE, "");
+        const sentences = cleaned.split(SENTENCE_SPLIT_RE).filter((s) => s.trim());
+        if (sentences.length > 1) {
+          for (const s of sentences) currentOpt.details.push(s.trim());
+        } else {
+          currentOpt.details.push(cleaned);
+        }
+      } else {
+        plainLines.push(line);
+      }
+    }
+    return { options, plainLines };
+  }
+
   // src/render-preview.mjs
   function formatPrice(n) {
     return (typeof n === "number" ? n : 0).toLocaleString("he-IL") + " \u20AA";
@@ -780,33 +820,9 @@ var DocPreview = (() => {
     if (serviceDetails) {
       parts.push('<div class="doc-section">');
       parts.push('<h2 class="doc-section-header">\u05E4\u05D9\u05E8\u05D5\u05D8 \u05D4\u05E9\u05D9\u05E8\u05D5\u05EA</h2>');
-      const lines = serviceDetails.split("\n").filter((l) => l.trim());
-      const sdOptions = [];
-      const plainLines = [];
-      let currentOpt = null;
-      for (const line of lines) {
-        const optMatch = line.match(/^אופציה\s*(\d+)\s*[–—\-:]\s*(.*)/);
-        if (optMatch) {
-          let title = optMatch[2].trim().replace(/^אופציה\s*\d+\s*[–—\-:]\s*/, "").trim();
-          const titleSentences = title.split(/(?<=\.)\s+/).filter((s) => s.trim());
-          const mainTitle = titleSentences[0] || title;
-          const extraDetails = titleSentences.slice(1);
-          currentOpt = { label: `\u05D0\u05D5\u05E4\u05E6\u05D9\u05D4 ${optMatch[1]}`, title: mainTitle, details: [...extraDetails] };
-          sdOptions.push(currentOpt);
-        } else if (currentOpt) {
-          const cleaned = line.replace(/^[•\-]\s*/, "");
-          const sentences = cleaned.split(/(?<=\.)\s+/).filter((s) => s.trim());
-          if (sentences.length > 1) {
-            sentences.forEach((s) => currentOpt.details.push(s.trim()));
-          } else {
-            currentOpt.details.push(cleaned);
-          }
-        } else {
-          plainLines.push(line);
-        }
-      }
+      const { options: sdOptions, plainLines } = parseServiceDetails(serviceDetails);
       for (const line of plainLines) {
-        if (sdOptions.length > 0 && /אופציו?ת.*לבחירה|יש לבחור/i.test(line)) continue;
+        if (sdOptions.length > 0 && isOptionMetaLine(line)) continue;
         if (line.startsWith("\u2022") || line.startsWith("-")) {
           parts.push(`<ul class="doc-dash-list"><li>${esc(line.replace(/^[•\-]\s*/, ""))}</li></ul>`);
         } else {

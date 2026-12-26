@@ -6185,11 +6185,12 @@
               <div class="field-row cols-1">
                 <div class="field-group">
                   <label>סוג מסמך <span class="required">*</span></label>
-                  <select name="docType">
+                  <select name="docType" required>
                     <option value="quote">הצעת מחיר</option>
                     <option value="order">הזמנת עבודה</option>
                     <option value="contract">חוזה</option>
                   </select>
+                  <div id="docTypeLoadError" role="alert" hidden style="margin-top:6px;font-size:0.8rem;color:var(--text-secondary);">לא הצלחתי לטעון את סוגי המסמכים. <button type="button" onclick="location.reload()" style="background:none;border:0;padding:0;font:inherit;color:var(--accent-text);text-decoration:underline;cursor:pointer;">נסה שוב</button></div>
                 </div>
               </div>
               <div class="field-row cols-2">
@@ -7605,15 +7606,19 @@
             const currentDocType = window._activeDocType || 'quote';
 
             if (targetDocType !== currentDocType && currentProjectId) {
-              window._projectFormStates[currentDocType] = getFormState();
-              saveProjectForm();
+              clearTimeout(autosaveTimer);
+              const previousState = getFormState(currentDocType);
+              window._projectFormStates[currentDocType] = previousState;
+              saveProjectForm(previousState);
             }
+            // Another document type starts from an empty form, not on top of the current one (TASK-046).
+            if (targetDocType !== currentDocType) clearFormFields();
 
             prefillForm(formData);
 
             window._activeDocType = targetDocType;
             if (currentProjectId) {
-              window._projectFormStates[targetDocType] = getFormState();
+              window._projectFormStates[targetDocType] = getFormState(targetDocType);
             }
 
             switchTab('create');
@@ -8203,7 +8208,12 @@
       if (data.clientCompany) docForm.querySelector('[name="clientCompany"]').value = data.clientCompany;
 
       // Project
-      if (data.docType) docForm.querySelector('[name="docType"]').value = data.docType;
+      if (data.docType) {
+        const typeSelect = docForm.querySelector('[name="docType"]');
+        typeSelect.value = data.docType;
+        // A type the list does not offer must not leave the form without a type (TASK-046).
+        if (!typeSelect.value) typeSelect.value = data.docType === 'order' ? 'workOrder' : 'quote';
+      }
       if (data.projectDescription) docForm.querySelector('[name="projectDescription"]').value = data.projectDescription;
       if (data.serviceDetails) docForm.querySelector('[name="serviceDetails"]').value = data.serviceDetails;
       if (data.cvData) {
@@ -8403,9 +8413,9 @@
     (async function populateDocTypes() {
       try {
         const res = await fetch('/api/document-types');
-        if (!res.ok) return;
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        if (!data.types || data.types.length === 0) return;
+        if (!data.types || data.types.length === 0) throw new Error('empty list');
         const select = docForm.querySelector('[name="docType"]');
         // Remember current selection
         const currentVal = select.value;
@@ -8422,7 +8432,12 @@
         if ([...select.options].some(o => o.value === currentVal)) {
           select.value = currentVal;
         }
-      } catch { /* fallback to hardcoded options */ }
+      } catch (e) {
+        // Say so instead of offering a built-in list that may not match the server.
+        console.error('Document types failed to load:', e);
+        docForm.querySelector('[name="docType"]').disabled = true;
+        document.getElementById('docTypeLoadError').hidden = false;
+      }
     })();
 
     // Always show clauses section, filtered by document type
@@ -8431,14 +8446,36 @@
       clausesSection.style.display = '';
       if (!clausesDbCache) loadClausesForForm();
     }
+    // Every programmatic switch goes through here. Setting a <select> to a type it does not list leaves
+    // it empty, and the open document was then saved over with an empty form (TASK-046).
+    window._setDocType = function(docType) {
+      const has = t => [...docTypeSelect.options].some(o => o.value === t);
+      const saved = (window._projectFormStates || {})[docType];
+      if (!has(docType) && !saved && docType === 'order' && has('workOrder')) docType = 'workOrder';
+      if (!has(docType)) {
+        if (!saved) return false;
+        // An older project still holds a document of this type: keep it reachable.
+        const labels = { cv: 'קורות חיים', order: 'הזמנת עבודה' };
+        docTypeSelect.add(new Option(labels[docType] || docType, docType));
+      }
+      if (docTypeSelect.value !== docType) {
+        docTypeSelect.value = docType;
+        docTypeSelect.dispatchEvent(new Event('change'));
+      }
+      return true;
+    };
     docTypeSelect.addEventListener('change', () => {
       const previousDocType = window._activeDocType || 'quote';
+      if (!docTypeSelect.value) { docTypeSelect.value = previousDocType; return; }
       const newDocType = docTypeSelect.value;
 
-      if (!window._restoringFormState && previousDocType !== newDocType && currentProjectId) {
-        // Save current state to its slot
-        window._projectFormStates[previousDocType] = getFormState();
-        saveProjectForm(); // fire-and-forget save to server
+      if (!window._restoringFormState && previousDocType !== newDocType && currentProjectId && window._formLoadedFor === currentProjectId) {
+        // Save current state to its own slot. The select already shows the new type here, so name the
+        // previous one explicitly; otherwise its fields are saved under the new document (TASK-046).
+        clearTimeout(autosaveTimer);
+        const previousState = getFormState(previousDocType);
+        window._projectFormStates[previousDocType] = previousState;
+        saveProjectForm(previousState); // fire-and-forget save to server
 
         // Load target state if it exists
         const targetState = window._projectFormStates[newDocType];
@@ -9862,6 +9899,17 @@
       document.querySelectorAll('.rail-btn').forEach(btn => btn.classList.remove('active'));
       document.querySelector('.rail-btn[data-view="projects"]')?.classList.add('active');
 
+      // Keep the open document's own text in its own slot, then start the imported one from an empty
+      // form: prefillForm skips empty fields, so they would keep the open document's text (TASK-046).
+      const openDocType = window._activeDocType || 'quote';
+      if (currentProjectId && openDocType !== targetDocType) {
+        clearTimeout(autosaveTimer);
+        const previousState = getFormState(openDocType);
+        window._projectFormStates[openDocType] = previousState;
+        saveProjectForm(previousState);
+      }
+      clearFormFields();
+
       // Map Claude's response to prefillForm's expected format
       prefillForm({
         clientName:         d.clientName || '',
@@ -10418,6 +10466,10 @@
         await saveProjectForm();
       }
 
+      // Until this project's saved form is on screen, nothing may be saved for it: a save now would store
+      // an empty or foreign form over the real document (TASK-046).
+      window._formLoadedFor = null;
+
       // Reset form before loading new project to avoid stale data showing
       if (typeof resetForm === 'function') resetForm();
 
@@ -10496,6 +10548,7 @@
               window._activeDocType = 'quote';
               resetForm();
             }
+            window._formLoadedFor = currentProjectId;
           }
         } catch (err) {
           console.error('Failed to load project:', err);
@@ -10531,10 +10584,11 @@
     }
 
     // ── Get current form state ──
-    function getFormState() {
+    function getFormState(docTypeOverride) {
       const formData = new FormData(docForm);
-      const docType = formData.get('docType') || 'quote';
-      const cvData = docType === 'cv' ? syncCvEditorToGenericFields() : (window._cvData || null);
+      const docType = docTypeOverride || formData.get('docType') || 'quote';
+      // Only a CV carries CV data; other documents must not take the CV editor's text along (TASK-046).
+      const cvData = docType === 'cv' ? syncCvEditorToGenericFields() : null;
       return {
         clientName: formData.get('clientName') || '',
         clientCompany: formData.get('clientCompany') || '',
@@ -10582,6 +10636,11 @@
           option: r.option || '',
         }));
       }
+
+      // Start from an empty form: prefillForm only writes fields that have a value, so without this the
+      // previous document's text stays in every field this one leaves empty (TASK-046).
+      clearFormFields();
+      if (!pricingItems || !pricingItems.length) addPricingRow();
 
       prefillForm({
         clientName: state.clientName,
@@ -10644,13 +10703,18 @@
       window._restoringFormState = false;
     }
 
-    // ── Reset form to defaults ──
-    function resetForm() {
+    // Empty every field, the CV editor and the pricing rows (no section/clause changes).
+    function clearFormFields() {
       pricingRows = [];
       docForm.reset();
       window._cvData = null;
       setCvEditorData({});
       renderPricingRows();
+    }
+
+    // ── Reset form to defaults ──
+    function resetForm() {
+      clearFormFields();
       updateTotals();
       addPricingRow();
       // Re-enable all section toggles
@@ -10693,18 +10757,21 @@
       }
     }
 
-    async function saveProjectForm() {
-      if (!currentProjectId) return;
+    // Returns false when nothing was saved, so a save button never says "saved" for a blocked or failed save.
+    async function saveProjectForm(stateOverride) {
+      if (!currentProjectId || window._formLoadedFor !== currentProjectId) return false;
       try {
-        const state = getFormState();
+        const state = stateOverride || getFormState();
         const docType = state.docType || window._activeDocType || 'quote';
         await fetch(`/api/projects/${encodeURIComponent(currentProjectId)}/form`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ formState: state, docType }),
         });
+        return true;
       } catch (err) {
         console.error('Failed to save form:', err);
+        return false;
       }
     }
 
@@ -10712,6 +10779,7 @@
       if (!currentProjectId) return;
       clearTimeout(autosaveTimer);
       autosaveTimer = setTimeout(async () => {
+        if (window._formLoadedFor !== currentProjectId) return;
         showAutosave('שומר...');
         await saveProjectForm();
       }, 2000);
@@ -10724,7 +10792,7 @@
       const label = saveFormBtn.querySelector('.save-btn-label');
       saveFormBtn.disabled = true;
       try {
-        await saveProjectForm();
+        if (await saveProjectForm() === false) throw new Error('form not saved');
         saveFormBtn.classList.add('saved');
         label.textContent = 'נשמר!';
         setTimeout(() => {
@@ -12332,6 +12400,7 @@
 
     // ── Onboarding Wizard Logic ──
     var _obStep = 1;
+    var _obSteps = 3; // the 4th step (example data) exists only in development mode
     window.showOnboarding = function() {
       var el = document.getElementById('onboardingOverlay');
       if (el) { el.style.display = 'flex'; updateObStep(1); }
@@ -12340,7 +12409,7 @@
       _obStep = step;
       document.querySelectorAll('.ob-step').forEach(function(s) { s.style.display = parseInt(s.dataset.step) === step ? 'block' : 'none'; });
       var dots = document.getElementById('obDots');
-      if (dots) { dots.innerHTML = [1,2,3,4].map(function(i) { return '<div style="width:8px;height:8px;border-radius:50%;background:' + (i === step ? 'var(--accent)' : i < step ? 'var(--accent-text)' : 'var(--border-strong)') + ';transition:all 150ms;"></div>'; }).join(''); }
+      if (dots) { dots.innerHTML = [1,2,3,4].slice(0, _obSteps).map(function(i) { return '<div style="width:8px;height:8px;border-radius:50%;background:' + (i === step ? 'var(--accent)' : i < step ? 'var(--accent-text)' : 'var(--border-strong)') + ';transition:all 150ms;"></div>'; }).join(''); }
     }
     // Check Claude Code availability when onboarding step 2 loads
     window.showOnboardingAiStep = function() {
@@ -12398,6 +12467,7 @@
         var p = document.getElementById('obPhone').value.trim(); if (p) body.phone = p;
         if (Object.keys(body).length) fetch('/api/user-profile', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       }
+      if (_obStep >= _obSteps) { window.obFinish(); return; }
       if (_obStep < 4) {
         updateObStep(_obStep + 1);
         if (_obStep === 2) showOnboardingAiStep();
@@ -12562,6 +12632,7 @@
         const res = await fetch('/api/setup-status');
         if (res.ok) {
           const status = await res.json();
+          _obSteps = status.demoEnabled ? 4 : 3;
           if (!status.setupComplete && !status.hasProfile) {
             showOnboarding();
             return;
@@ -12889,11 +12960,7 @@
           var docType = chip.dataset.doctype;
           if (typeof window._switchProject === 'function') await window._switchProject(projId);
           // Switch doc type
-          var docTypeSelect = document.querySelector('[name="docType"]');
-          if (docTypeSelect) {
-            docTypeSelect.value = docType;
-            docTypeSelect.dispatchEvent(new Event('change'));
-          }
+          window._setDocType(docType);
           renderProjects();
         });
       });
@@ -14286,12 +14353,8 @@
         btn.addEventListener('click', function(e) {
           e.stopPropagation();
           var docType = btn.dataset.doctype;
+          if (!window._setDocType(docType)) return;
           navState.docType = docType;
-          var docTypeSelect = document.querySelector('[name="docType"]');
-          if (docTypeSelect && docTypeSelect.value !== docType) {
-            docTypeSelect.value = docType;
-            docTypeSelect.dispatchEvent(new Event('change'));
-          }
           body.querySelectorAll('.nav-doc-btn').forEach(function(b) { b.classList.remove('active'); });
           btn.classList.add('active');
           updateBreadcrumb();
@@ -14308,11 +14371,7 @@
       if (sp && params.projectId) {
         sp(params.projectId).then(function() {
           if (params.docType) {
-            var docTypeSelect = document.querySelector('[name="docType"]');
-            if (docTypeSelect && docTypeSelect.value !== params.docType) {
-              docTypeSelect.value = params.docType;
-              docTypeSelect.dispatchEvent(new Event('change'));
-            }
+            if (!window._setDocType(params.docType)) params.docType = null;
           }
           navState.projectId = params.projectId;
           if (params.clientId) navState.clientId = params.clientId;
@@ -14321,11 +14380,7 @@
           renderNavSidebar();
         });
       } else if (params.docType) {
-        var docTypeSelect = document.querySelector('[name="docType"]');
-        if (docTypeSelect && docTypeSelect.value !== params.docType) {
-          docTypeSelect.value = params.docType;
-          docTypeSelect.dispatchEvent(new Event('change'));
-        }
+        window._setDocType(params.docType);
       }
     }
 
