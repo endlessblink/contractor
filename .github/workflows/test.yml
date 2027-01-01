@@ -16,6 +16,8 @@ jobs:
         with:
           node-version: '20'
       - run: npm ci
+      - name: Unit and flow tests
+        run: npm test
       - name: Skills pipeline tests
         run: npm run test:skills
       - name: API integration tests
