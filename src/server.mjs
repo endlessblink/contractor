@@ -11,6 +11,13 @@ try {
   }
 } catch { /* no .env file */ }
 
+const MCP_MODE = process.argv.includes('--mcp');
+if (MCP_MODE) {
+  for (const method of ['log', 'info', 'debug']) {
+    console[method] = (...args) => console.error(...args);
+  }
+}
+
 // Keep process alive — catch unhandled errors instead of crashing
 process.on('uncaughtException', (err) => { console.error('Uncaught error:', err.message); });
 process.on('unhandledRejection', (err) => { console.error('Unhandled rejection:', err); });
@@ -19,18 +26,22 @@ import express from 'express';
 import serveStatic from 'serve-static';
 import { fileURLToPath } from 'url';
 import { dirname, join, extname } from 'path';
-import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, existsSync, copyFileSync } from 'fs';
-import { homedir } from 'os';
+import { readFileSync, readdirSync, statSync, mkdirSync, writeFileSync, rmSync, existsSync, copyFileSync, cpSync, mkdtempSync } from 'fs';
+import { homedir, tmpdir } from 'os';
 import multer from 'multer';
 import { generateDocument } from './generate-quote.mjs';
 import { renderPreviewHTML } from './render-preview.mjs';
 import mammoth from 'mammoth';
-import { exec, execSync } from 'child_process';
+import { exec, execFileSync, execSync } from 'child_process';
 import { createRequire } from 'module';
+import { validateForm } from './shared/form-validation.mjs';
 import { chatCompletion, chatCompletionStream, parseSSEStream, getProviderConfig } from './ai-provider.mjs';
-import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset } from './app-paths.mjs';
+import { IS_PKG, USER_DATA_DIR, APP_DIR, SNAPSHOT_DIR, initUserDataDir, resolveData, resolveAsset, isEffectivelyEmptyClausesDb } from './app-paths.mjs';
 import { CURRENT_VERSION, checkForUpdate, checkUpdateAvailable, downloadAndInstall } from './updater.mjs';
 import { buildRuntimeSkillsPromptSection, initRuntimeSkills, loadRuntimeSkill, loadRuntimeSkills, saveRuntimeSkill, USER_SKILLS_DIR } from './runtime-skills.mjs';
+import { createContractorServices } from './contractor-services.mjs';
+import { runContractorMcpServer } from './mcp-server.mjs';
+import { decodeMultipartFilename, displayRelativePath, safeRelativeUploadPath, uniqueUploadDestination } from './upload-paths.mjs';
 
 const require = createRequire(import.meta.url);
 let pdfParser = null;
@@ -99,6 +110,17 @@ if (!existsSync(clausesDbPath)) {
   } else {
     writeFileSync(clausesDbPath, JSON.stringify({ clauses: {}, serviceTemplates: [], paymentPatterns: [], standardTerms: {} }, null, 2), 'utf-8');
   }
+} else if (existsSync(clausesSamplePath)) {
+  // Older installs can carry an empty skeleton, which loads as "no clauses".
+  // Anything with content in it is the user's and stays untouched.
+  try {
+    const sample = JSON.parse(readFileSync(clausesSamplePath, 'utf-8'));
+    const user = JSON.parse(readFileSync(clausesDbPath, 'utf-8'));
+    if (isEffectivelyEmptyClausesDb(user) && !isEffectivelyEmptyClausesDb(sample)) {
+      copyFileSync(clausesSamplePath, clausesDbPath);
+      console.log('Clause database was empty — initialized from sample.');
+    }
+  } catch { /* on any error, leave the user's DB untouched */ }
 }
 
 // ─── Load clause database on startup ─────────────────────────────────────────
@@ -317,6 +339,38 @@ let userProfile = loadUserProfile();
 console.log('Profile loaded from: ' + USER_PROFILE_PATH);
 console.log('Profile loaded: setupComplete=' + userProfile.setupComplete + ', name=' + (userProfile.name || '(empty)') + ', apiKey=' + (userProfile.aiApiKey ? '***set***' : '(empty)'));
 
+const contractorServices = createContractorServices({
+  dataDir: DATA_DIR,
+  userProfile: () => userProfile,
+  openGeneratedDocument: process.env.CONTRACTOR_OPEN !== '0',
+  aiImportFallback: async ({ markdown, parsed }) => {
+    const config = getProviderConfig();
+    if (!config.configured) {
+      return { formState: {}, warnings: [{ code: 'ai_fallback_unavailable', message: 'AI fallback is not configured.' }] };
+    }
+    const response = await chatCompletion({
+      system: `You extract missing fields from Hebrew Markdown quotes, contracts, and work orders.
+Return JSON only. Include only fields that are missing from the deterministic extraction.
+Allowed fields: clientName, clientCompany, projectDescription, serviceDetails, pricingItems, paymentStructure, customInstallments, paymentInstallments, paymentNotes, timeline, notes, documentDate.
+Never replace or reinterpret deterministic values.`,
+      messages: [{
+        role: 'user',
+        content: JSON.stringify({
+          unresolvedFields: parsed.unresolvedFields || [],
+          deterministicFormState: parsed.formState || {},
+          markdown,
+        }),
+      }],
+      maxTokens: 1800,
+    });
+    const formState = extractJSON(response.text);
+    if (!formState || typeof formState !== 'object' || Array.isArray(formState)) {
+      return { formState: {}, warnings: [{ code: 'ai_fallback_invalid', message: 'AI fallback returned invalid data.' }] };
+    }
+    return { formState, warnings: [] };
+  },
+});
+
 // ─── Project helper functions ─────────────────────────────────────────────────
 
 function slugify(name) {
@@ -329,6 +383,20 @@ function slugify(name) {
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '');
   return slug || `project-${Date.now()}`;
+}
+
+// A project's id is also its folder name, so a second project with the same name
+// needs an id of its own; otherwise it would overwrite the first one.
+function uniqueProjectId(name) {
+  const base = slugify(name);
+  const taken = new Set(readIndex().projects.map(p => p.id));
+  let id = base;
+  for (let n = 2; taken.has(id) || existsSync(join(PROJECTS_DIR, id)); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function projectExists(id) {
+  return existsSync(join(PROJECTS_DIR, id, 'project.json'));
 }
 
 function readIndex() {
@@ -387,6 +455,145 @@ function getProjectPath(id, subfolder) {
   const p = subfolder ? join(PROJECTS_DIR, id, subfolder) : join(PROJECTS_DIR, id);
   mkdirSync(p, { recursive: true });
   return p;
+}
+
+// ─── CV version helper functions ──────────────────────────────────────────────
+
+const CV_DIR = join(DATA_DIR, 'cv');
+mkdirSync(CV_DIR, { recursive: true });
+
+function safeCvId(id) {
+  return !!id && !id.includes('..') && !id.includes('/') && !id.includes('\\');
+}
+
+function readCvIndex() {
+  try {
+    const raw = readFileSync(join(CV_DIR, '_index.json'), 'utf-8');
+    const data = JSON.parse(raw);
+    return { versions: Array.isArray(data.versions) ? data.versions : [], activeCvId: data.activeCvId || null };
+  } catch {
+    return { versions: [], activeCvId: null };
+  }
+}
+
+function writeCvIndex(data) {
+  mkdirSync(CV_DIR, { recursive: true });
+  writeFileSync(join(CV_DIR, '_index.json'), JSON.stringify({
+    versions: Array.isArray(data.versions) ? data.versions : [],
+    activeCvId: data.activeCvId || null,
+  }, null, 2), 'utf-8');
+}
+
+function emptyCvData(seed = {}) {
+  return {
+    fullName: seed.fullName || seed.name || userProfile.name || userProfile.nameEn || '',
+    headline: seed.headline || seed.title || userProfile.title || userProfile.titleEn || '',
+    location: seed.location || '',
+    phone: seed.phone || userProfile.phone || '',
+    email: seed.email || userProfile.email || '',
+    links: Array.isArray(seed.links) ? seed.links : (userProfile.website ? [{ label: 'Website', url: userProfile.website }] : []),
+    profile: seed.profile || '',
+    sections: Array.isArray(seed.sections) ? seed.sections : [],
+    skills: Array.isArray(seed.skills) ? seed.skills : [],
+    languages: Array.isArray(seed.languages) ? seed.languages : [],
+  };
+}
+
+function normalizeCvData(data = {}) {
+  return {
+    fullName: String(data.fullName || '').trim(),
+    headline: String(data.headline || '').trim(),
+    location: String(data.location || '').trim(),
+    phone: String(data.phone || '').trim(),
+    email: String(data.email || '').trim(),
+    links: Array.isArray(data.links) ? data.links.filter(link => link && (link.label || link.url)).map(link => ({
+      label: String(link.label || '').trim(),
+      url: String(link.url || '').trim(),
+    })) : [],
+    profile: String(data.profile || '').trim(),
+    sections: Array.isArray(data.sections) ? data.sections.filter(section => section && section.title).map(section => ({
+      title: String(section.title || '').trim(),
+      items: Array.isArray(section.items) ? section.items : [],
+    })) : [],
+    skills: Array.isArray(data.skills) ? data.skills : [],
+    languages: Array.isArray(data.languages) ? data.languages.filter(Boolean).map(v => String(v).trim()) : [],
+  };
+}
+
+function hasSectionContent(cvData) {
+  return Array.isArray(cvData.sections) && cvData.sections.some(section => Array.isArray(section.items) && section.items.length > 0);
+}
+
+function getCvBaselineStatus(cvData = {}) {
+  const cv = normalizeCvData(cvData);
+  const missing = [];
+  if (!cv.fullName) missing.push('fullName');
+  if (!cv.headline) missing.push('headline');
+  if (!cv.profile) missing.push('profile');
+  if (!hasSectionContent(cv)) missing.push('sections');
+  return { complete: missing.length === 0, missing };
+}
+
+function readCvVersion(id) {
+  if (!safeCvId(id)) return null;
+  try {
+    const raw = readFileSync(join(CV_DIR, id, 'cv.json'), 'utf-8');
+    const data = JSON.parse(raw);
+    data.cvData = normalizeCvData(data.cvData || {});
+    data.baselineStatus = getCvBaselineStatus(data.cvData);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCvVersion(id, data) {
+  const dir = join(CV_DIR, id);
+  mkdirSync(join(dir, 'uploads'), { recursive: true });
+  mkdirSync(join(dir, 'output'), { recursive: true });
+  const cvData = normalizeCvData(data.cvData || {});
+  const next = {
+    ...data,
+    id,
+    name: data.name || cvData.fullName || 'קורות חיים',
+    headline: data.headline || cvData.headline || '',
+    cvData,
+    baselineStatus: getCvBaselineStatus(cvData),
+    intakeSources: Array.isArray(data.intakeSources) ? data.intakeSources : [],
+    createdAt: data.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  writeFileSync(join(dir, 'cv.json'), JSON.stringify(next, null, 2), 'utf-8');
+  return next;
+}
+
+function mergeListByKey(existing, incoming, keyFn) {
+  const out = [];
+  const seen = new Set();
+  for (const item of [...(existing || []), ...(incoming || [])]) {
+    const key = keyFn(item);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+function mergeCvData(existing = {}, incoming = {}) {
+  const current = normalizeCvData(existing);
+  const next = normalizeCvData(incoming);
+  return normalizeCvData({
+    fullName: next.fullName || current.fullName,
+    headline: next.headline || current.headline,
+    location: next.location || current.location,
+    phone: next.phone || current.phone,
+    email: next.email || current.email,
+    profile: next.profile || current.profile,
+    links: mergeListByKey(current.links, next.links, link => `${link.label || ''}|${link.url || ''}`.toLowerCase()),
+    sections: mergeListByKey(current.sections, next.sections, section => String(section.title || '').toLowerCase()),
+    skills: next.skills.length ? next.skills : current.skills,
+    languages: mergeListByKey(current.languages, next.languages, item => String(item).toLowerCase()),
+  });
 }
 
 function loadLearnedContext() {
@@ -488,6 +695,7 @@ function loadContextFile(filepath) {
 
 const freelanceSkill = loadContextFile('skills/freelance-doc-maker.md');
 const rtlSkill = loadContextFile('skills/rtl-hebrew-docx.md');
+const cvSkill = loadContextFile('skills/israeli-cv-builder.md');
 
 // List reference documents for context
 function getRefDocList() {
@@ -595,7 +803,7 @@ ${langNote}
 1. הצעת מחיר — הצעה ראשונית ללקוח
 2. הזמנת עבודה — הסכם פורמלי אחרי אישור הצעה
 3. חוזה — הסכם מפורט עם תנאים מלאים
-4. קורות חיים — CV מקצועי בעברית עם תמיכה מלאה ב-RTL ומונחים באנגלית
+קורות חיים אינם חלק מפרויקטים/לקוחות. הם נוצרים באזור נפרד בשם "קורות חיים" עם גרסאות CV עצמאיות.
 
 ## מסמכי עזר זמינים במערכת
 המשתמש יכול לנתח מסמכים קיימים דרך לשונית "מסמכים" באפליקציה.
@@ -607,10 +815,11 @@ ${langNote}
 ## האפליקציה
 המשתמש עובד עם אפליקציית יצירת מסמכים שכוללת:
 - לשונית צ'אט (כאן) — לשאלות, עזרה, ייעוץ, והכנת מסמכים
-- לשונית יצירת מסמך — טופס למילוי פרטים ויצירת DOCX
+- לשונית יצירת מסמך — טופס למילוי הצעות מחיר, חוזים והזמנות עבודה
+- אזור קורות חיים — גרסאות CV, ייבוא CV קיים, טקסט LinkedIn וצילומי מסך, ויצירת DOCX
 - לשונית מסמכים — צפייה במסמכים שנוצרו, העלאת קבצים, ניתוח מסמכים קיימים
 
-## כשהמשתמש מבקש ליצור מסמך (הצעת מחיר / חוזה / הזמנת עבודה / קורות חיים)
+## כשהמשתמש מבקש ליצור מסמך עסקי (הצעת מחיר / חוזה / הזמנת עבודה)
 
 ### שלב 1: שאל שאלות קריטיות
 אם חסר מידע קריטי, שאל **רק** את מה שחסר מתוך:
@@ -638,17 +847,18 @@ ${langNote}
 - שדה ריק = מחרוזת ריקה
 - הוסף FORM_DATA רק כשיש מידע מספיק
 - projectDescription: כותרת קצרה בלבד (עד 10 מילים)
+- notes = הערות **ספציפיות לפרויקט בלבד** (למשל: גישה לשרת הלקוח, תלות בספק צד-שלישי, הנחה חד-פעמית). **לא** תנאים משפטיים — אלה מגיעים מהסעיפים המובנים.
 - שדות טקסט (notes, serviceDetails, timeline): הפרד פריטים ב-\\n
 - JSON לא תקין יידחה אוטומטית
 
 ## FORM_DATA לקורות חיים
-כאשר המשתמש מבקש ליצור או לשפר קורות חיים, השתמש ב-docType:"cv" והוסף אובייקט cvData. אל תנסה לדחוס את קורות החיים לשדות תמחור או חוזה.
+כאשר המשתמש מבקש ליצור או לשפר קורות חיים, השתמש ב-docType:"cv" והוסף אובייקט cvData. כפתור הפעולה יפתח גרסת CV באזור "קורות חיים" ולא בפרויקט/לקוח.
 
 מבנה מומלץ:
 <!--FORM_DATA:{"clientName":"שם המועמד","clientCompany":"","docType":"cv","projectDescription":"כותרת מקצועית קצרה","serviceDetails":"תקציר פרופיל קצר","pricingItems":[],"paymentStructure":"two","timeline":"","notes":"","cvData":{"fullName":"...","headline":"...","location":"...","phone":"...","email":"...","links":[{"label":"LinkedIn","url":"..."}],"profile":"...","sections":[{"title":"ניסיון מקצועי","items":[{"title":"...","organization":"...","dates":"...","bullets":["..."]}]}],"skills":[{"category":"...","items":["..."]}],"languages":["עברית — שפת אם"]}}}-->
 
 כללי CV:
-- clientName יהיה שם המועמד כדי שהפרויקט והקובץ יהיו מזוהים.
+- clientName יהיה שם המועמד רק לצורך זיהוי ראשוני; אין ליצור לקוח או פרויקט עבור CV.
 - projectDescription יהיה הכותרת המקצועית הקצרה.
 - serviceDetails יהיה תקציר הפרופיל.
 - pricingItems חייב להיות מערך ריק.
@@ -698,10 +908,15 @@ FORM_DATA מחליף את כל הטופס. FORM_UPDATE מתקן רק את מה �
 
 לאחר הניתוח, מלא את הטופס באמצעות FORM_DATA.
 
+## מקור האמת לתנאים
+- **הסעיפים המובנים (מאגר הסעיפים) הם מקור האמת היחיד לכל תוכן משפטי/תנאים** — מע"מ, תוקף הצעה, תנאי תשלום, מקדמה, חשבונית, אחריות, קניין רוחני, ביטול וכו'.
+- שדה "הערות כלליות" (notes) שמור **אך ורק** להערות ספציפיות לפרויקט.
+- **לעולם אל תחזור על תוכן של סעיף בהערות ואל תסתור אותו.** אם תוכן שייך לסעיף — אל תכתוב אותו ב-notes. המערכת תסיר אוטומטית הערות שחוזרות על סעיפים.
+
 ## חשוב
 - **לעולם אל תדבר בגוף ראשון רבים ("אנחנו מציעים", "אנו שמחים").** אתה עוזר — לא כותב המסמך.
 - **לעולם אל תכתוב מסמך מלא בצ'אט.** הטופס + המערכת יוצרים את ה-DOCX.
-- **אל תוסיף משפטי שיווק/נימוסין** כמו "אשמח להתאים", "נשמח לעמוד לרשותכם", "בואו נדבר". הערות צריכות להיות עובדתיות בלבד (תוקף, מע"מ, תנאים טכניים).
+- **אל תוסיף משפטי שיווק/נימוסין** כמו "אשמח להתאים", "נשמח לעמוד לרשותכם", "בואו נדבר". הערות צריכות להיות עובדתיות וספציפיות לפרויקט בלבד — **לא** חזרה על תנאים שכבר מופיעים בסעיפים (תוקף, מע"מ, תשלום).
 - כשאתה בודק טופס (בעקבות "בדוק טופס"), דווח על בעיות **וגם** כלול בלוק FORM_UPDATE עם כל התיקונים. המשתמש יוכל ללחוץ "החל תיקונים" ישירות מהצ'אט.
 - **עברית תקינה בלבד.** בדוק כל טקסט בעברית לפני שליחה — ללא שגיאות כתיב, דקדוק, או ניסוח לא טבעי. פנה ללקוח בלשון זכר (ללקוח, עבורך) אלא אם צוין אחרת.
 - **כשמזכיר סעיפים בצ'אט, תמיד כתוב בעברית** — לא IDs באנגלית. למשל: "סעיף מקדמה 45%" ולא "payment-advance-45percent". ה-IDs הם פנימיים — המשתמש לא צריך לראות אותם. השתמש ב-IDs רק בבלוקים טכניים (FORM_UPDATE, FORM_DATA).
@@ -816,12 +1031,15 @@ ${existingClauseIds.join(', ')}
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOADS_DIR),
   filename: (_req, file, cb) => {
-    const ts = Date.now();
-    cb(null, `${ts}_${file.originalname}`);
+    cb(null, `${Date.now()}_${Math.random().toString(36).slice(2)}_${decodeMultipartFilename(file.originalname).split('.').pop() || 'upload'}`);
   },
 });
 
 const upload = multer({ storage });
+const markdownUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+});
 
 // Dynamic multer for project-aware uploads
 const dynamicUpload = multer({
@@ -837,7 +1055,7 @@ const dynamicUpload = multer({
       cb(null, dest);
     },
     filename: (_req, file, cb) => {
-      cb(null, `${Date.now()}_${file.originalname}`);
+      cb(null, `${Date.now()}_${Math.random().toString(36).slice(2)}_${decodeMultipartFilename(file.originalname).split('.').pop() || 'upload'}`);
     },
   }),
 });
@@ -845,7 +1063,7 @@ const dynamicUpload = multer({
 // ─── Middleware ───────────────────────────────────────────────────────────────
 
 app.disable('x-powered-by');
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '15mb' }));
 // Log all POST requests for debugging
 app.use((req, _res, next) => {
   if (req.method === 'POST') console.log(`[REQ] ${req.method} ${req.url} (${req.headers['content-type'] || 'no content-type'})`);
@@ -1004,20 +1222,64 @@ app.post('/api/references/upload', (req, res, next) => { console.log('[upload-re
 
     const results = [];
     const refsDir = join(DATA_DIR, 'references');
+    const relativePaths = Array.isArray(req.body?.relativePaths)
+      ? req.body.relativePaths
+      : (req.body?.relativePaths ? [req.body.relativePaths] : []);
 
     console.log('[upload-references] Saving to:', refsDir);
-    for (const file of files) {
-      const destPath = join(refsDir, file.originalname);
+    files.forEach((file, index) => {
+      const relativePath = safeRelativeUploadPath(file.originalname, relativePaths[index]);
+      const { path: destPath, relativePath: savedRelativePath } = uniqueUploadDestination(refsDir, relativePath);
       const fileData = readFileSync(file.path);
       writeFileSync(destPath, fileData);
       rmSync(file.path);
-      results.push({ filename: file.originalname, size: file.size });
-      console.log('[upload-references] Saved:', file.originalname, fileData.length, 'bytes');
-    }
+      results.push({ filename: savedRelativePath, size: file.size });
+      console.log('[upload-references] Saved:', savedRelativePath, fileData.length, 'bytes');
+    });
 
     res.json({ success: true, uploaded: results.length, files: results });
   } catch (err) {
+    console.error('[upload-references] Error:', err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/import-markdown', markdownUpload.single('file'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Markdown file is required' });
+    if (!req.file.originalname.toLowerCase().endsWith('.md')) {
+      return res.status(400).json({ error: 'Only .md files can be imported as drafts' });
+    }
+    const result = await contractorServices.importMarkdown({
+      markdown: req.file.buffer.toString('utf8'),
+      filename: req.file.originalname,
+      projectId: req.body?.projectId || undefined,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('Markdown import error:', err);
+    res.status(400).json({ error: err.message || 'Failed to import Markdown' });
+  }
+});
+
+// JSON sibling of /api/import-markdown — lets external tools / HTTP clients push
+// raw Markdown text (no file upload) and get a structured editable draft back.
+app.post('/api/import-markdown-text', async (req, res) => {
+  try {
+    const { markdown, filename, projectId } = req.body || {};
+    if (typeof markdown !== 'string' || !markdown.trim()) {
+      return res.status(400).json({ error: 'markdown text is required' });
+    }
+    const result = await contractorServices.importMarkdown({
+      markdown,
+      filename: filename || 'import.md',
+      projectId: projectId || undefined,
+      useAiFallback: false,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    console.error('Markdown text import error:', err);
+    res.status(400).json({ error: err.message || 'Failed to import Markdown' });
   }
 });
 
@@ -1039,9 +1301,13 @@ app.get('/api/references', (_req, res) => {
           }
           const ext = name.split('.').pop().toLowerCase();
           if (!['docx', 'doc', 'pdf'].includes(ext)) continue;
+          const displayRel = displayRelativePath(relPath ? `${relPath}/${name}` : name);
+          const displayParts = displayRel.split('/');
+          const displayName = displayParts.pop() || name;
           results.push({
-            name,
-            folder: relPath || undefined,
+            name: displayName,
+            folder: displayParts.length ? displayParts.join('/') : undefined,
+            storageName: relPath ? `${relPath}/${name}` : name,
             source,
             size: s.size,
             modified: s.mtime.toISOString(),
@@ -1062,11 +1328,34 @@ app.get('/api/references', (_req, res) => {
 // Delete uploaded reference (only from data/references/)
 app.delete('/api/references/:filename', (req, res) => {
   try {
-    const filename = req.params.filename;
-    if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
-      return res.status(400).json({ error: 'Invalid filename' });
+    const filename = req.query.filename || req.params.filename;
+    const safeName = safeRelativeUploadPath(filename, filename);
+    const directPath = join(DATA_DIR, 'references', safeName);
+    let filePath = directPath;
+    if (!existsSync(filePath)) {
+      const wanted = displayRelativePath(filename);
+      const refsRoot = join(DATA_DIR, 'references');
+      const stack = [{ dir: refsRoot, rel: '' }];
+      while (stack.length > 0) {
+        const { dir, rel } = stack.pop();
+        let entries;
+        try { entries = readdirSync(dir); } catch { continue; }
+        for (const name of entries) {
+          const fullPath = join(dir, name);
+          const relPath = rel ? `${rel}/${name}` : name;
+          try {
+            const stat = statSync(fullPath);
+            if (stat.isDirectory()) {
+              stack.push({ dir: fullPath, rel: relPath });
+            } else if (relPath === filename || displayRelativePath(relPath) === wanted) {
+              filePath = fullPath;
+              break;
+            }
+          } catch { /* skip unreadable */ }
+        }
+        if (filePath !== directPath) break;
+      }
     }
-    const filePath = join(DATA_DIR, 'references', filename);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
     rmSync(filePath);
     res.json({ success: true });
@@ -1181,7 +1470,7 @@ app.post('/api/references/analyze', async (req, res) => {
       id: extractionId,
       createdAt: new Date().toISOString(),
       status: 'pending',
-      sourceFiles: filesToAnalyze.map(f => f.name),
+      sourceFiles: filesToAnalyze.map(f => displayRelativePath(f.name)),
       items: {
         newClauses: (parsed.newClauses || []).map(c => ({ ...c, status: 'pending' })),
         newServiceTemplates: (parsed.newServiceTemplates || []).map(t => ({ ...t, status: 'pending' })),
@@ -1208,6 +1497,18 @@ app.post('/api/references/analyze', async (req, res) => {
 
 // ─── Extraction review endpoints ──────────────────────────────────────────────
 
+function normalizeExtractionSourceFiles(sourceFiles) {
+  const values = Array.isArray(sourceFiles) ? sourceFiles : (sourceFiles ? [sourceFiles] : []);
+  return [...new Set(values.map(displayRelativePath).filter(Boolean))];
+}
+
+function extractionResponse(data) {
+  return {
+    ...data,
+    sourceFiles: normalizeExtractionSourceFiles(data.sourceFiles),
+  };
+}
+
 // List pending extractions
 app.get('/api/extractions', (_req, res) => {
   try {
@@ -1221,7 +1522,7 @@ app.get('/api/extractions', (_req, res) => {
           id: data.id,
           createdAt: data.createdAt,
           status: data.status,
-          sourceFiles: data.sourceFiles,
+          sourceFiles: normalizeExtractionSourceFiles(data.sourceFiles),
           summary: data.summary,
         });
       }
@@ -1241,7 +1542,7 @@ app.get('/api/extractions/:id', (req, res) => {
     const filePath = join(DATA_DIR, 'knowledge', 'pending-extractions', `${id}.json`);
     if (!existsSync(filePath)) return res.status(404).json({ error: 'Extraction not found' });
     const data = JSON.parse(readFileSync(filePath, 'utf-8'));
-    res.json(data);
+    res.json(extractionResponse(data));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1385,7 +1686,7 @@ app.get('/api/clients', (_req, res) => {
 
 app.post('/api/clients', (req, res) => {
   try {
-    const { name, company, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
+    const { name, company, companyId, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'Client name is required' });
     }
@@ -1403,6 +1704,7 @@ app.post('/api/clients', (req, res) => {
       id,
       name: name.trim(),
       company: company || '',
+      companyId: companyId || '',
       contactName: contactName || '',
       email: email || '',
       phone: phone || '',
@@ -1476,13 +1778,14 @@ app.put('/api/clients/:id', (req, res) => {
       return res.status(404).json({ error: 'Client not found' });
     }
 
-    const { name, company, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
+    const { name, company, companyId, contactName, email, phone, notes, defaultPaymentStructure } = req.body;
     const existing = data.clients[idx];
 
     data.clients[idx] = {
       ...existing,
       name: name !== undefined ? name.trim() : existing.name,
       company: company !== undefined ? company : existing.company,
+      companyId: companyId !== undefined ? companyId : (existing.companyId || ''),
       contactName: contactName !== undefined ? contactName : existing.contactName,
       email: email !== undefined ? email : existing.email,
       phone: phone !== undefined ? phone : existing.phone,
@@ -1581,7 +1884,7 @@ app.post('/api/projects', (req, res) => {
       return res.status(400).json({ error: 'Project name is required' });
     }
 
-    const id = slugify(name);
+    const id = uniqueProjectId(name);
     const projDir = getProjectPath(id);
     if (!projDir) {
       return res.status(400).json({ error: 'Invalid project name' });
@@ -1649,12 +1952,15 @@ app.put('/api/projects/:id', (req, res) => {
     if (!id || id.includes('..') || id.includes('/') || id.includes('\\')) {
       return res.status(400).json({ error: 'Invalid project ID' });
     }
+    if (!projectExists(id)) return res.status(404).json({ error: 'Project not found' });
     const { name, clientId } = req.body;
 
     const project = readProject(id);
     if (name && typeof name === 'string' && name.trim()) {
       project.name = name.trim();
     }
+    if (clientId) project.clientId = clientId;
+    else if (clientId !== undefined) delete project.clientId;
     writeProject(id, project);
 
     const index = readIndex();
@@ -1674,6 +1980,56 @@ app.put('/api/projects/:id', (req, res) => {
     res.json(project);
   } catch (err) {
     console.error('Error updating project:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Assign a client to a project — link an existing clientId, or find-or-create
+// a client from a name. Used to connect an imported/orphan document to a client.
+app.post('/api/projects/:id/assign-client', (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!id || id.includes('..') || id.includes('/') || id.includes('\\')) {
+      return res.status(400).json({ error: 'Invalid project ID' });
+    }
+    const { clientId, clientName, clientCompany } = req.body || {};
+    const project = readProject(id);
+    const data = loadClients();
+
+    let client;
+    if (clientId) {
+      client = data.clients.find(c => c.id === clientId);
+      if (!client) return res.status(404).json({ error: 'Client not found' });
+    } else {
+      const name = String(clientName || '').trim();
+      if (!name) return res.status(400).json({ error: 'clientId or clientName is required' });
+      const match = fuzzyMatchClient(name, data.clients).find(m => m.score >= 80);
+      if (match) {
+        client = data.clients.find(c => c.id === match.id);
+      } else {
+        let newId = generateClientId(name);
+        let suffix = 2;
+        while (data.clients.some(c => c.id === newId)) newId = `${generateClientId(name)}-${suffix++}`;
+        const now = new Date().toISOString();
+        client = {
+          id: newId, name, company: String(clientCompany || '').trim(),
+          contactName: '', email: '', phone: '', notes: '',
+          defaultPaymentStructure: '', createdAt: now, updatedAt: now,
+        };
+        data.clients.push(client);
+        saveClients(data);
+      }
+    }
+
+    project.clientId = client.id;
+    writeProject(id, project);
+    const index = readIndex();
+    const entry = index.projects.find(p => p.id === id);
+    if (entry) { entry.clientId = client.id; writeIndex(index); }
+
+    res.status(201).json({ projectId: id, clientId: client.id, client });
+  } catch (err) {
+    console.error('Error assigning client:', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -1714,6 +2070,8 @@ function handleSaveChat(req, res) {
     if (!Array.isArray(chatHistory)) {
       return res.status(400).json({ error: 'chatHistory must be an array' });
     }
+    // A late autosave must not bring a deleted project's folder back
+    if (!projectExists(id)) return res.status(404).json({ error: 'Project not found' });
 
     const project = readProject(id);
     project.chatHistory = chatHistory;
@@ -1734,6 +2092,7 @@ function handleSaveForm(req, res) {
     if (!id || id.includes('..') || id.includes('/') || id.includes('\\')) {
       return res.status(400).json({ error: 'Invalid project ID' });
     }
+    if (!projectExists(id)) return res.status(404).json({ error: 'Project not found' });
     const { formState, docType } = req.body;
 
     const project = readProject(id);
@@ -1820,6 +2179,319 @@ function handleSaveForm(req, res) {
 }
 app.put('/api/projects/:id/form', handleSaveForm);
 app.post('/api/projects/:id/form', handleSaveForm);
+
+// ─── CV version endpoints ────────────────────────────────────────────────────
+
+const cvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024, files: 8 },
+});
+
+async function extractCvFileText(file) {
+  const ext = (file.originalname || file.filename || '').split('.').pop().toLowerCase();
+  if (ext === 'docx' || ext === 'doc') {
+    const result = await mammoth.extractRawText({ buffer: file.buffer });
+    return result.value || '';
+  }
+  if (ext === 'pdf') {
+    const pdfData = await getPdfParser().parse(file.buffer);
+    return pdfData.text || '';
+  }
+  return '';
+}
+
+function buildCvExtractionPrompt({ existingCvData, sourceText }) {
+  return `אתה עורך קורות חיים מקצועי בעברית.
+המטרה: לעדכן אובייקט cvData קיים מתוך מקורות כמו קורות חיים קיימים, פרופיל LinkedIn, טקסט מועתק או צילום מסך.
+
+כללים:
+- אל תמציא תפקידים, שנים, מוסדות או הישגים שלא מופיעים במקורות או בפרופיל המשתמש.
+- מותר לנסח מחדש בצורה מקצועית וברורה.
+- שמור מונחי כלים וטכנולוגיות באנגלית כשהם מופיעים כך.
+- החזר JSON בלבד.
+
+מבנה החזרה:
+{
+  "cvData": {
+    "fullName": "",
+    "headline": "",
+    "location": "",
+    "phone": "",
+    "email": "",
+    "links": [{"label":"LinkedIn","url":""}],
+    "profile": "",
+    "sections": [{"title":"ניסיון מקצועי","items":[{"title":"","organization":"","dates":"","bullets":[""]}]}],
+    "skills": [{"category":"כלים","items":[""]}],
+    "languages": [""]
+  },
+  "missingFields": [],
+  "confidenceNotes": [],
+  "sourceSummary": ""
+}
+
+פרופיל משתמש בסיסי:
+${JSON.stringify(userProfile, null, 2)}
+
+הנחיות CV:
+${cvSkill}
+
+cvData קיים:
+${JSON.stringify(existingCvData || {}, null, 2)}
+
+טקסט מקור:
+${sourceText || ''}`;
+}
+
+async function extractCvDataWithAi({ existingCvData, sourceText, images }) {
+  const content = [];
+  for (const img of images || []) {
+    if (!img?.data) continue;
+    content.push({
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: img.type || img.mediaType || 'image/png',
+        data: String(img.data).replace(/^data:image\/[^;]+;base64,/, ''),
+      },
+    });
+  }
+  content.push({ type: 'text', text: buildCvExtractionPrompt({ existingCvData, sourceText }) });
+  const response = await chatCompletion({
+    system: 'Return valid JSON only. You extract and improve structured Hebrew CV data.',
+    messages: [{ role: 'user', content }],
+    maxTokens: 4096,
+  });
+  const parsed = extractJSON(response.text);
+  if (!parsed || typeof parsed !== 'object') throw new Error('AI returned invalid CV extraction JSON');
+  return {
+    cvData: normalizeCvData(parsed.cvData || {}),
+    missingFields: Array.isArray(parsed.missingFields) ? parsed.missingFields : [],
+    confidenceNotes: Array.isArray(parsed.confidenceNotes) ? parsed.confidenceNotes : [],
+    sourceSummary: parsed.sourceSummary || '',
+    providerUsed: response.providerUsed || '',
+  };
+}
+
+app.get('/api/cv-versions', (_req, res) => {
+  try {
+    const index = readCvIndex();
+    res.json(index);
+  } catch (err) {
+    console.error('Error reading CV versions:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/cv-versions', (req, res) => {
+  try {
+    const rawName = String(req.body?.name || req.body?.cvData?.fullName || userProfile.name || 'קורות חיים').trim();
+    const idBase = slugify(rawName).replace(/^project-/, 'cv-') || `cv-${Date.now()}`;
+    let id = idBase;
+    let suffix = 2;
+    while (readCvVersion(id)) id = `${idBase}-${suffix++}`;
+    const now = new Date().toISOString();
+    const version = writeCvVersion(id, {
+      id,
+      name: rawName,
+      headline: req.body?.headline || req.body?.cvData?.headline || '',
+      cvData: emptyCvData(req.body?.cvData || {}),
+      intakeSources: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+    const index = readCvIndex();
+    index.versions.unshift({
+      id,
+      name: version.name,
+      headline: version.headline,
+      updatedAt: version.updatedAt,
+      baselineStatus: version.baselineStatus,
+    });
+    index.activeCvId = id;
+    writeCvIndex(index);
+    res.status(201).json(version);
+  } catch (err) {
+    console.error('Error creating CV version:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/cv-versions/:id', (req, res) => {
+  try {
+    const version = readCvVersion(req.params.id);
+    if (!version) return res.status(404).json({ error: 'CV version not found' });
+    res.json(version);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/cv-versions/:id', (req, res) => {
+  try {
+    const existing = readCvVersion(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'CV version not found' });
+    const version = writeCvVersion(req.params.id, {
+      ...existing,
+      ...req.body,
+      cvData: req.body?.cvData ? normalizeCvData(req.body.cvData) : existing.cvData,
+      intakeSources: existing.intakeSources,
+    });
+    const index = readCvIndex();
+    const entry = index.versions.find(v => v.id === req.params.id);
+    if (entry) {
+      entry.name = version.name;
+      entry.headline = version.headline;
+      entry.updatedAt = version.updatedAt;
+      entry.baselineStatus = version.baselineStatus;
+    }
+    writeCvIndex(index);
+    res.json(version);
+  } catch (err) {
+    console.error('Error updating CV version:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/cv-versions/:id', (req, res) => {
+  try {
+    if (!safeCvId(req.params.id)) return res.status(400).json({ error: 'Invalid CV ID' });
+    rmSync(join(CV_DIR, req.params.id), { recursive: true, force: true });
+    const index = readCvIndex();
+    index.versions = index.versions.filter(v => v.id !== req.params.id);
+    if (index.activeCvId === req.params.id) index.activeCvId = index.versions[0]?.id || null;
+    writeCvIndex(index);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/cv-versions/:id/intake', cvUpload.array('files', 8), async (req, res) => {
+  try {
+    const existing = readCvVersion(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'CV version not found' });
+    let sourceText = String(req.body?.text || req.body?.pastedText || '').trim();
+    const images = [];
+    for (const file of req.files || []) {
+      if (file.mimetype?.startsWith('image/')) {
+        images.push({ type: file.mimetype, data: file.buffer.toString('base64') });
+        writeFileSync(join(CV_DIR, req.params.id, 'uploads', `${Date.now()}_${file.originalname}`), file.buffer);
+      } else {
+        const extracted = await extractCvFileText(file);
+        if (extracted) sourceText += `\n\n${extracted}`;
+        writeFileSync(join(CV_DIR, req.params.id, 'uploads', `${Date.now()}_${file.originalname}`), file.buffer);
+      }
+    }
+    if (req.body?.images) {
+      const parsedImages = typeof req.body.images === 'string' ? JSON.parse(req.body.images || '[]') : req.body.images;
+      if (Array.isArray(parsedImages)) images.push(...parsedImages);
+    }
+    if (!sourceText && images.length === 0) return res.status(400).json({ error: 'Provide pasted text, DOCX/PDF, or image screenshots.' });
+
+    let extraction;
+    const localCv = sourceText ? parseCvTextToAnalysis(sourceText) : null;
+    if (localCv && images.length === 0) {
+      extraction = {
+        cvData: normalizeCvData(localCv.cvData),
+        missingFields: [],
+        confidenceNotes: ['Parsed locally from CV-like text.'],
+        sourceSummary: 'קורות חיים שחולצו מטקסט/מסמך קיים',
+        providerUsed: 'local-parser',
+      };
+    } else {
+      extraction = await extractCvDataWithAi({ existingCvData: existing.cvData, sourceText, images });
+    }
+
+    const mergedCvData = mergeCvData(existing.cvData, extraction.cvData);
+    const source = {
+      type: images.length ? (sourceText ? 'mixed' : 'image') : 'text',
+      summary: extraction.sourceSummary || '',
+      providerUsed: extraction.providerUsed || '',
+      createdAt: new Date().toISOString(),
+    };
+    const updated = writeCvVersion(req.params.id, {
+      ...existing,
+      cvData: mergedCvData,
+      intakeSources: [...(existing.intakeSources || []), source],
+    });
+    const index = readCvIndex();
+    const entry = index.versions.find(v => v.id === req.params.id);
+    if (entry) {
+      entry.name = updated.name;
+      entry.headline = updated.headline;
+      entry.updatedAt = updated.updatedAt;
+      entry.baselineStatus = updated.baselineStatus;
+    }
+    writeCvIndex(index);
+    res.json({ success: true, version: updated, extraction });
+  } catch (err) {
+    console.error('CV intake error:', err);
+    const message = /image|vision|content|unsupported/i.test(err.message || '')
+      ? 'Image extraction unavailable with the current AI provider/model. Paste text or upload DOCX/PDF.'
+      : err.message;
+    res.status(500).json({ error: message });
+  }
+});
+
+app.post('/api/cv-versions/:id/generate', async (req, res) => {
+  try {
+    const version = readCvVersion(req.params.id);
+    if (!version) return res.status(404).json({ error: 'CV version not found' });
+    const cvData = normalizeCvData(req.body?.cvData || version.cvData);
+    const baselineStatus = getCvBaselineStatus(cvData);
+    if (!baselineStatus.complete) {
+      return res.status(422).json({ error: 'CV baseline is incomplete.', baselineStatus });
+    }
+    const data = {
+      clientName: cvData.fullName,
+      clientCompany: '',
+      documentType: 'cv',
+      projectDescription: cvData.headline || version.headline || 'קורות חיים',
+      serviceDetails: cvData.profile || '',
+      cvData,
+      pricingItems: [],
+      paymentTerms: { type: 'none', installments: [] },
+      timeline: '',
+      generalNotes: '',
+      documentDate: req.body?.documentDate || null,
+    };
+    const buffer = await generateDocument({ ...data, userProfile, _clausesDb: clausesDb });
+    const outputDir = join(CV_DIR, req.params.id, 'output');
+    mkdirSync(outputDir, { recursive: true });
+    const date = new Date();
+    const dateStr = `${date.getDate()}.${date.getMonth() + 1}.${String(date.getFullYear()).slice(-2)}`;
+    const seq = readdirSync(outputDir).filter(f => f.endsWith('.docx')).length + 1;
+    const filename = ['קורות חיים', cvData.fullName, cvData.headline, dateStr, String(seq)]
+      .filter(Boolean).join(' - ')
+      .replace(/[^\w\u0590-\u05ff\s.\-]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim() + '.docx';
+    const outputPath = join(outputDir, filename);
+    writeFileSync(outputPath, buffer);
+    const updated = writeCvVersion(req.params.id, { ...version, cvData });
+    const index = readCvIndex();
+    const entry = index.versions.find(v => v.id === req.params.id);
+    if (entry) {
+      entry.name = updated.name;
+      entry.headline = updated.headline;
+      entry.updatedAt = updated.updatedAt;
+      entry.baselineStatus = updated.baselineStatus;
+      entry.docCount = seq;
+    }
+    writeCvIndex(index);
+    if (process.env.CONTRACTOR_OPEN !== '0') {
+      exec(`xdg-open "${outputPath}"`, (err) => {
+        if (err) console.error('Failed to open CV document:', err.message);
+      });
+    }
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename="cv.docx"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+    res.send(buffer);
+  } catch (err) {
+    console.error('CV generation error:', err);
+    res.status(500).json({ error: err.message || 'Failed to generate CV' });
+  }
+});
 
 // ─── Demo data endpoints ───────────────────────────────────────────────────────
 
@@ -2273,11 +2945,28 @@ app.post('/api/upload', dynamicUpload.array('files', 20), (req, res) => {
     if (files.length === 0) {
       return res.status(400).json({ error: 'No files uploaded.' });
     }
+    const projectId = req.query.projectId || req.body?.projectId;
+    let uploadRoot = UPLOADS_DIR;
+    if (projectId) {
+      const projPath = getProjectPath(projectId, 'uploads');
+      if (projPath) uploadRoot = projPath;
+    }
+    const relativePaths = Array.isArray(req.body?.relativePaths)
+      ? req.body.relativePaths
+      : (req.body?.relativePaths ? [req.body.relativePaths] : []);
+    const saved = files.map((file, index) => {
+      const relativePath = safeRelativeUploadPath(file.originalname, relativePaths[index]);
+      const { path: destPath, relativePath: savedRelativePath } = uniqueUploadDestination(uploadRoot, relativePath);
+      const fileData = readFileSync(file.path);
+      writeFileSync(destPath, fileData);
+      rmSync(file.path);
+      return { filename: savedRelativePath, originalName: decodeMultipartFilename(file.originalname), size: file.size };
+    });
 
     res.json({
       success: true,
-      uploaded: files.length,
-      files: files.map(f => ({ filename: f.filename, originalName: f.originalname, size: f.size })),
+      uploaded: saved.length,
+      files: saved,
     });
   } catch (err) {
     console.error('Upload error:', err);
@@ -2487,19 +3176,30 @@ app.get('/api/documents', (req, res) => {
       }
     }
 
-    const generated = readdirSync(outputDir)
-      .filter(f => f.endsWith('.docx') || f.endsWith('.pdf'))
-      .map(name => {
-        const stat = statSync(join(outputDir, name));
-        return { name, size: stat.size, modified: stat.mtime.toISOString() };
-      })
+    function listFilesRecursive(dir, relPath = '') {
+      const results = [];
+      let entries;
+      try { entries = readdirSync(dir); } catch { return results; }
+      for (const name of entries) {
+        const fullPath = join(dir, name);
+        const rel = relPath ? `${relPath}/${name}` : name;
+        try {
+          const stat = statSync(fullPath);
+          if (stat.isDirectory()) {
+            results.push(...listFilesRecursive(fullPath, rel));
+            continue;
+          }
+          results.push({ name: rel, size: stat.size, modified: stat.mtime.toISOString() });
+        } catch { /* skip unreadable */ }
+      }
+      return results;
+    }
+
+    const generated = listFilesRecursive(outputDir)
+      .filter(f => f.name.endsWith('.docx') || f.name.endsWith('.pdf'))
       .sort((a, b) => new Date(b.modified) - new Date(a.modified));
 
-    const uploaded = readdirSync(uploadsDir)
-      .map(name => {
-        const stat = statSync(join(uploadsDir, name));
-        return { name, size: stat.size, modified: stat.mtime.toISOString() };
-      })
+    const uploaded = listFilesRecursive(uploadsDir)
       .sort((a, b) => new Date(b.modified) - new Date(a.modified));
 
     res.json({ generated, uploaded });
@@ -2509,14 +3209,42 @@ app.get('/api/documents', (req, res) => {
   }
 });
 
+app.delete('/api/documents/:folder', (req, res) => {
+  try {
+    const { folder } = req.params;
+    const { projectId } = req.query;
+    const filename = String(req.query.filename || '');
+    if (!['output', 'uploads'].includes(folder)) return res.status(400).json({ error: 'Invalid folder' });
+    if (!filename) return res.status(400).json({ error: 'filename is required' });
+    const safeName = safeRelativeUploadPath(filename, filename);
+
+    let basePath;
+    if (projectId) {
+      basePath = getProjectPath(projectId, folder);
+      if (!basePath) return res.status(400).json({ error: 'Invalid project ID' });
+    } else {
+      basePath = folder === 'output' ? OUTPUT_DIR : UPLOADS_DIR;
+    }
+
+    const filePath = join(basePath, safeName);
+    if (!existsSync(filePath)) return res.status(404).json({ error: 'File not found' });
+    rmSync(filePath);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ─── New endpoint: GET /api/download/:folder/:filename ────────────────────────
 
 app.get('/api/download/:folder/:filename', (req, res) => {
   try {
-    const { folder, filename } = req.params;
+    const { folder, filename: requested } = req.params;
+    const filename = requested.split('/').pop();
     const { projectId } = req.query;
 
-    if (filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+    // Files from an uploaded folder are listed as "folder/file"
+    if (requested.split('/').includes('..') || requested.startsWith('/') || requested.includes('\\')) {
       return res.status(400).json({ error: 'Invalid filename' });
     }
 
@@ -2536,7 +3264,7 @@ app.get('/api/download/:folder/:filename', (req, res) => {
       return res.status(400).json({ error: 'Invalid folder' });
     }
 
-    const filePath = join(basePath, filename);
+    const filePath = join(basePath, requested);
     try {
       statSync(filePath);
     } catch {
@@ -2878,6 +3606,61 @@ app.get('/api/clauses-db', (_req, res) => {
   }
 });
 
+// ─── Enhance a single text field (expand minimal input) ──────────────────────
+
+const ENHANCE_FIELDS = {
+  projectDescription: {
+    label: 'תיאור הפרויקט',
+    instruction: 'הרחב את הקלט לתיאור פרויקט מקצועי, ברור וקצר (משפט עד שניים, עד ~30 מילים). זהו כותרת/תקציר — אל תפרט יתר על המידה.',
+  },
+  serviceDetails: {
+    label: 'פירוט השירות',
+    instruction: 'הרחב את הקלט לפירוט מקצועי ומלא של השירות: מה כלול, תוצרים, היקף. כתוב כשורות בולט קצרות מופרדות בשורה חדשה (\\n). 3-7 שורות.',
+  },
+  timeline: {
+    label: 'לוחות זמנים',
+    instruction: 'הרחב את הקלט ללוח זמנים מציאותי בשלבים. כתוב כשורות קצרות מופרדות בשורה חדשה (\\n), כל שורה = שלב ומשך זמן משוער.',
+  },
+};
+
+app.post('/api/enhance-field', async (req, res) => {
+  try {
+    const { field, text, context } = req.body || {};
+    const spec = ENHANCE_FIELDS[field];
+    if (!spec) return res.status(400).json({ error: 'Unknown field' });
+    if (!text || !String(text).trim()) return res.status(400).json({ error: 'אין טקסט להרחבה' });
+
+    const ctx = context || {};
+    const ctxLines = [
+      ctx.clientName && `לקוח: ${ctx.clientName}`,
+      ctx.projectDescription && field !== 'projectDescription' && `פרויקט: ${ctx.projectDescription}`,
+      ctx.serviceType && `סוג שירות: ${ctx.serviceType}`,
+    ].filter(Boolean).join('\n');
+
+    const system = `אתה עוזר הכתיבה של ${userProfile.name || 'המשתמש'} ליצירת מסמכים עסקיים בעברית.
+${spec.instruction}
+כללים:
+- עברית תקינה ומקצועית בלבד, RTL.
+- **ללא שיווק/נימוסין** ("אשמח", "נשמח", "פתרון מוביל"). עובדתי וענייני בלבד.
+- גוף ראשון יחיד או ניטרלי — לעולם לא "אנחנו".
+- החזר **רק** את הטקסט המורחב של "${spec.label}", ללא הקדמות, ללא מרכאות, ללא הסברים.`;
+
+    const userMsg = `${ctxLines ? ctxLines + '\n\n' : ''}טקסט נוכחי של "${spec.label}":\n${text}\n\nהחזר גרסה מורחבת ומלוטשת.`;
+
+    const result = await chatCompletion({
+      system,
+      messages: [{ role: 'user', content: userMsg }],
+      maxTokens: 700,
+    });
+    const enhanced = (result.text || '').trim().replace(/^["'״]+|["'״]+$/g, '');
+    if (!enhanced) return res.status(502).json({ error: 'לא התקבל תוכן מה-AI' });
+    res.json({ enhanced, providerUsed: result.providerUsed });
+  } catch (err) {
+    console.error('[enhance-field] error:', err.message);
+    res.status(502).json({ error: err.message.slice(0, 200) });
+  }
+});
+
 // ─── AI clause recommendation endpoint ────────────────────────────────────────
 
 const recommendCache = new Map();
@@ -2970,6 +3753,22 @@ ${clauseList.join('\n')}
     res.json({ recommendations });
   } catch (err) {
     console.error('[recommend-clauses] error:', err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ─── Deterministic form validation (approve-time checks, no LLM) ──────────────
+
+app.post('/api/validate-form', (req, res) => {
+  try {
+    const { formContext } = req.body || {};
+    if (!clausesDb || !clausesDb.clauses) {
+      return res.json({ errors: [], warnings: [] });
+    }
+    const result = validateForm(formContext || {}, clausesDb);
+    res.json(result);
+  } catch (err) {
+    console.error('[validate-form] error:', err.message);
     res.status(500).json({ error: err.message });
   }
 });
@@ -3226,41 +4025,89 @@ app.delete('/api/document-types/:id', (req, res) => {
 
 // ─── Export/Import (Backup & Restore) ─────────────────────────────────────────
 
-app.get('/api/export', (_req, res) => {
+// An archive holds one data/ folder. Projects, references and the knowledge base may live
+// elsewhere in an old development setup, so they are mapped to and from their real place.
+const BACKUP_FOLDERS = { projects: PROJECTS_DIR, references: REFERENCES_DIR, knowledge: KNOWLEDGE_DIR };
+const SAFETY_BACKUPS_DIR = join(DATA_DIR, 'backups');
+
+function writeBackup(archivePath) {
+  const staging = mkdtempSync(join(tmpdir(), 'contractor-backup-'));
   try {
-    mkdirSync(OUTPUT_DIR, { recursive: true });
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const zipName = `contractor-backup-${timestamp}.tar.gz`;
-    const zipPath = join(OUTPUT_DIR, zipName);
-    const dataDir = join(PROJECT_DIR, 'data');
-    mkdirSync(dataDir, { recursive: true });
-    execSync(`tar -czf "${zipPath}" -C "${PROJECT_DIR}" data/`, { timeout: 30000 });
-    res.download(zipPath, zipName, () => {
-      // Clean up after download
-      try { rmSync(zipPath); } catch {}
-    });
+    const target = join(staging, 'data');
+    cpSync(DATA_DIR, target, { recursive: true, filter: src => src !== SAFETY_BACKUPS_DIR });
+    for (const [name, dir] of Object.entries(BACKUP_FOLDERS)) {
+      if (existsSync(dir)) cpSync(dir, join(target, name), { recursive: true });
+    }
+    execFileSync('tar', ['-czf', archivePath, '-C', staging, 'data'], { timeout: 120000 });
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+function containsLink(dir) {
+  return readdirSync(dir, { withFileTypes: true }).some(entry =>
+    entry.isSymbolicLink() || (entry.isDirectory() && containsLink(join(dir, entry.name))));
+}
+
+function backupTimestamp() {
+  return new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+}
+
+app.get('/api/export', (_req, res) => {
+  const folder = mkdtempSync(join(tmpdir(), 'contractor-export-'));
+  const cleanUp = () => rmSync(folder, { recursive: true, force: true });
+  try {
+    const name = `contractor-backup-${backupTimestamp()}.tar.gz`;
+    writeBackup(join(folder, name));
+    res.download(join(folder, name), name, cleanUp);
   } catch (err) {
+    cleanUp();
+    console.error('Export error:', err);
     res.status(500).json({ error: err.message });
   }
 });
 
 app.post('/api/import', upload.single('backup'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+  const staging = mkdtempSync(join(tmpdir(), 'contractor-restore-'));
   try {
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    const backupPath = req.file.path;
-    // Extract to project dir (overwrites data/ directory)
-    execSync(`tar -xzf "${backupPath}" -C "${PROJECT_DIR}"`, { timeout: 30000 });
-    rmSync(backupPath);
-    // Reload profile, clauses, and clients from restored data
-    userProfile = loadUserProfile();
+    // Unpack aside and check first, so a wrong file changes nothing
     try {
-      const dbRaw = readFileSync(join(KNOWLEDGE_DIR, 'clauses-db.json'), 'utf-8');
-      clausesDb = JSON.parse(dbRaw);
-    } catch {}
-    try { clientsDb = loadClients(); } catch {}
-    res.json({ success: true, message: 'Backup restored successfully' });
+      execFileSync('tar', ['-xzf', req.file.path, '-C', staging], { timeout: 120000, stdio: 'ignore' });
+    } catch {
+      return res.status(400).json({ error: 'The file is not a Contractor backup' });
+    }
+    const restored = join(staging, 'data');
+    if (!existsSync(join(restored, 'user-profile.json'))) {
+      return res.status(400).json({ error: 'The file is not a Contractor backup' });
+    }
+    const badFolder = Object.keys(BACKUP_FOLDERS).some(name =>
+      existsSync(join(restored, name)) && !statSync(join(restored, name)).isDirectory());
+    if (badFolder || containsLink(restored)) {
+      return res.status(400).json({ error: 'The backup has unexpected content and was not restored' });
+    }
+
+    // Keep the current data, so a restore can be undone
+    mkdirSync(SAFETY_BACKUPS_DIR, { recursive: true });
+    const safetyBackup = join(SAFETY_BACKUPS_DIR, `before-restore-${backupTimestamp()}.tar.gz`);
+    writeBackup(safetyBackup);
+
+    for (const entry of readdirSync(restored)) {
+      cpSync(join(restored, entry), BACKUP_FOLDERS[entry] || join(DATA_DIR, entry), { recursive: true, force: true });
+    }
+
+    // Reload what is kept in memory
+    userProfile = loadUserProfile();
+    try { clausesDb = JSON.parse(readFileSync(clausesDbPath, 'utf-8')); } catch {}
+    clientsDb = loadClients();
+    learnedContext = loadLearnedContext();
+    res.json({ success: true, message: 'Backup restored successfully', safetyBackup });
   } catch (err) {
+    console.error('Import error:', err);
     res.status(500).json({ error: err.message });
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+    rmSync(req.file.path, { force: true });
   }
 });
 
@@ -3379,6 +4226,12 @@ function openInBrowser(url) {
   }
 }
 
+if (MCP_MODE) {
+  runContractorMcpServer({ services: contractorServices }).catch(error => {
+    console.error('Contractor MCP server failed:', error.message);
+    process.exitCode = 1;
+  });
+} else {
 // Express reports a failed start to this same callback
 const httpServer = app.listen(PORT, '127.0.0.1', async (startError) => {
   if (startError) {
@@ -3419,3 +4272,4 @@ const httpServer = app.listen(PORT, '127.0.0.1', async (startError) => {
     } catch {}
   }, 3000);
 });
+}

@@ -15,6 +15,7 @@ export default defineConfig({
   testMatch: '*.spec.mjs',
   timeout: 30000,
   retries: 0,
+  workers: 1, // the specs share one server and its data
   use: {
     baseURL: `http://localhost:${PORT}`,
     headless: true,
