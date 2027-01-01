@@ -14438,7 +14438,10 @@
       openModal('addClientModal');
       setTimeout(function() { document.getElementById('modalClientName').focus(); }, 100);
     }
-    function openAddProjectModal() {
+    // Set when the project is created in order to write a document: the document opens once it is saved
+    var newProjectDocType = null;
+    function openAddProjectModal(docType) {
+      newProjectDocType = docType || null;
       document.getElementById('modalProjectName').value = '';
       var clientSelect = document.getElementById('modalProjectClient');
       if (clientSelect) {
@@ -14529,14 +14532,14 @@
     if (dashOpenCv) dashOpenCv.addEventListener('click', function() { navigate('cv'); });
     var dashNewDoc = document.getElementById('dashNewDoc');
     if (dashNewDoc) dashNewDoc.addEventListener('click', function() {
-      // If there are projects, open the most recent one; otherwise prompt to create a project first
+      // If there are projects, open the most recent one; otherwise create a project first and open it
       var projects = window._allProjects || [];
       if (projects.length > 0) {
         var p = projects[0];
         var docType = p.docType || (p.docTypes && p.docTypes[0]) || 'quote';
         navigate('document', { clientId: p.clientId, projectId: p.id, docType: docType });
       } else {
-        openAddProjectModal();
+        openAddProjectModal('quote');
       }
     });
 
@@ -14552,8 +14555,7 @@
           var p = projects[0];
           navigate('document', { clientId: p.clientId, projectId: p.id, docType: requestedDocType });
         } else {
-          window._activeDocType = requestedDocType;
-          openAddProjectModal();
+          openAddProjectModal(requestedDocType);
         }
       });
     });
@@ -14619,7 +14621,12 @@
         if (!name) { document.getElementById('modalProjectName').focus(); return; }
         var clientSelectEl = document.getElementById('modalProjectClient');
         var selectedClientId = clientSelectEl ? clientSelectEl.value || null : navState.clientId;
-        submitModal('addProjectModal', 'POST', '/api/projects', { name: name, clientId: selectedClientId }, refreshCurrentView);
+        var docType = newProjectDocType;
+        submitModal('addProjectModal', 'POST', '/api/projects', { name: name, clientId: selectedClientId }, function(project) {
+          if (!docType) { refreshCurrentView(); return; }
+          window._allProjects = (window._allProjects || []).concat(project);
+          navigate('document', { clientId: project.clientId || null, projectId: project.id, docType: docType });
+        });
       });
     }
     var editClientSubmit = document.getElementById('editClientSubmit');
