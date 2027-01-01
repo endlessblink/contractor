@@ -20,6 +20,51 @@ Contractor is a self-hosted application for generating professional business doc
 - Client and project management dashboard
 - Dark/light theme
 
+## MCP integration
+
+Contractor can run as a standalone stdio MCP server without starting the web
+application:
+
+```bash
+./contractor-linux-x64-v<version>.AppImage --mcp
+```
+
+Register the same executable for Codex App, Claude Desktop, and Antigravity 2:
+
+```bash
+node scripts/install-mcp-config.mjs \
+  --executable=/absolute/path/to/contractor-linux-x64-v<version>.AppImage \
+  --dry-run
+
+node scripts/install-mcp-config.mjs \
+  --executable=/absolute/path/to/contractor-linux-x64-v<version>.AppImage
+```
+
+The installer preserves other MCP servers, creates timestamped backups, and
+updates Codex through `codex mcp add`. It detects existing Claude Desktop Linux
+configurations. Antigravity 2 uses
+`~/.gemini/antigravity/mcp_config.json`.
+
+The MCP tools list clients and projects, read project drafts, import Markdown,
+update drafts, and explicitly generate DOCX files. Draft writes never generate
+documents automatically.
+
+### Pushing a quote from an external tool
+
+Any connected tool (Claude Code/Desktop, Codex, Antigravity) can generate a
+quote as Markdown and call `contractor_import_markdown` with the Markdown text.
+This creates a structured, editable draft project on disk — no web app or cloud
+call required, and it works even when the GUI is closed. Open Contractor to
+review and edit the draft.
+
+### Importing manually (no MCP)
+
+In the app, the dashboard has an **"ייבא הצעה (Markdown / הדבק טקסט)"** button:
+drop a `.md` file or paste Markdown, and a structured draft opens in the editor.
+HTTP clients can do the same by POSTing JSON to `/api/import-markdown-text`
+(`{ "markdown": "...", "filename": "import.md" }`) or a file to
+`/api/import-markdown`.
+
 ## Features
 
 - **Dashboard** — View project stats, manage clients and documents at a glance
